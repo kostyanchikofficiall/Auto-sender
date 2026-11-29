@@ -1,0 +1,174 @@
+#include "Config.hpp"
+
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/PlayLayer.hpp>
+#include <Geode/binding/StartPosObject.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace geode::prelude;
+
+namespace {
+    // FNV-1a: stable across runs and platforms (std::hash is not guaranteed to be).
+    uint64_t fnv1a(std::string_view text) {
+        uint64_t hash = 1469598103934665603ull;
+        for (unsigned char c : text) {
+            hash ^= c;
+            hash *= 1099511628211ull;
+        }
+        return hash;
+    }
+
+    std::string lvl(std::string const& key, std::string_view suffix) {
+        return fmt::format("lvl-{}-{}", key, suffix);
+    }
+
+    template <class T>
+    T savedOr(std::string const& key, T fallback) {
+        auto mod = Mod::get();
+        if (!mod->hasSavedValue(key)) return fallback;
+        return mod->getSavedValue<T>(key);
+    }
+
+    void replaceAll(std::string& text, std::string_view from, std::string const& to) {
+        if (from.empty()) return;
+        size_t pos = 0;
+        while ((pos = text.find(from, pos)) != std::string::npos) {
+            text.replace(pos, from.size(), to);
+            pos += to.size();
+        }
+    }
+
+    int decimalPlaces() {
+        if (!cfg::setting<bool>("show-decimals")) return 0;
+        return static_cast<int>(std::clamp<int64_t>(cfg::setting<int64_t>("decimal-places"), 1, 4));
+    }
+}
+
+namespace cfg {
+    std::string levelKey(GJGameLevel* level) {
+        if (!level) return "unknown";
+        int id = level->m_levelID.value();
+        if (id > 0) return fmt::format("{}", id);
+        // local / editor levels have no ID
+        return fmt::format("local{:x}", fnv1a(std::string(level->m_levelName)));
+    }
+
+    LevelConfig load(std::string const& key, size_t rows) {
+        LevelConfig config;
+        config.enabled = savedOr<bool>(lvl(key, "on"), setting<bool>("default-enabled"));
+        config.runMode = savedOr<bool>(lvl(key, "step-mode"), setting<bool>("run-progress-enabled"));
+        config.minRun = savedOr<int>(
+            lvl(key, "step-min"), static_cast<int>(setting<int64_t>("minimum-run-progress"))
+        );
+        for (size_t i = 0; i < rows; i++) {
+            config.rowOn.push_back(rowEnabled(key, i));
+            config.rowMin.push_back(rowMinimum(key, i));
+        }
+        return config;
+    }
+
+    void save(std::string const& key, LevelConfig const& config) {
+        auto mod = Mod::get();
+        mod->setSavedValue<bool>(lvl(key, "on"), config.enabled);
+        mod->setSavedValue<bool>(lvl(key, "step-mode"), config.runMode);
+        mod->setSavedValue<int>(lvl(key, "step-min"), std::clamp(config.minRun, 0, 100));
+        for (size_t i = 0; i < config.rowOn.size(); i++) {
+            mod->setSavedValue<bool>(lvl(key, fmt::format("sp{}-on", i)), config.rowOn[i]);
+        }
+        for (size_t i = 0; i < config.rowMin.size(); i++) {
+            mod->setSavedValue<int>(lvl(key, fmt::format("sp{}-min", i)), std::clamp(config.rowMin[i], 0, 100));
+        }
+    }
+
+    bool rowEnabled(std::string const& key, size_t row) {
+        return savedOr<bool>(lvl(key, fmt::format("sp{}-on", row)), true);
+    }
+
+    int rowMinimum(std::string const& key, size_t row) {
+        return savedOr<int>(
+            lvl(key, fmt::format("sp{}-min", row)), static_cast<int>(setting<int64_t>("default-min"))
+        );
+    }
+
+    std::string token() {
+        return savedOr<std::string>("bot-token", "");
+    }
+
+    void setToken(std::string const& value) {
+        Mod::get()->setSavedValue<std::string>("bot-token", value);
+    }
+
+    std::string chatID() {
+        return setting<std::string>("chat-id");
+    }
+
+    void setChatID(std::string const& id) {
+        Mod::get()->setSettingValue<std::string>("chat-id", id);
+    }
+
+    std::string playerName() {
+        if (setting<bool>("custom-nickname")) {
+            auto nick = setting<std::string>("nickname");
+            if (!nick.empty()) return nick;
+        }
+        std::string name = GameManager::get()->m_playerName;
+        return name.empty() ? "Player" : name;
+    }
+
+    double displayedPercent(double value) {
+        value = std::clamp(value, 0.0, 100.0);
+        int places = decimalPlaces();
+        if (places == 0) return std::floor(value);
+        double scale = std::pow(10.0, places);
+        return std::round(value * scale) / scale;
+    }
+
+    std::string formatPercent(double value) {
+        int places = decimalPlaces();
+        double shown = displayedPercent(value);
+        if (places == 0) return fmt::format("{}", static_cast<int>(shown));
+        return fmt::format("{:.{}f}", shown, places);
+    }
+
+    std::string fillTemplate(
+        std::string text,
+        std::string const& player,
+        std::string const& level,
+        std::string const& percent,
+        std::string const& start,
+        std::string const& end
+    ) {
+        replaceAll(text, "{player}", player);
+        replaceAll(text, "{level}", level);
+        replaceAll(text, "{percent}", percent);
+        replaceAll(text, "{start}", start);
+        replaceAll(text, "{end}", end);
+        return text;
+    }
+}
+
+StartPosInfo collectStartPositions(PlayLayer* layer) {
+    StartPosInfo info;
+    if (!layer || !layer->m_startPosObjects) return info;
+
+    std::vector<StartPosObject*> objects;
+    for (auto obj : CCArrayExt<StartPosObject*>(layer->m_startPosObjects)) {
+        if (obj) objects.push_back(obj);
+    }
+    std::stable_sort(objects.begin(), objects.end(), [](StartPosObject* a, StartPosObject* b) {
+        return a->getPositionX() < b->getPositionX();
+    });
+
+    float length = layer->m_levelLength;
+    for (size_t i = 0; i < objects.size(); i++) {
+        double percent = length > 0.f ? objects[i]->getPositionX() / length * 100.0 : 0.0;
+        info.percents.push_back(std::clamp(percent, 0.0, 100.0));
+        if (objects[i] == layer->m_startPosObject) {
+            info.activeRow = i + 1;
+        }
+    }
+    return info;
+}

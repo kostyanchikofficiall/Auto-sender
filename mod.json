@@ -1,0 +1,129 @@
+{
+	"geode": "6.0.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "custom.tg-death-notifier",
+	"name": "Telegram Death Notifier",
+	"version": "v2.0.0",
+	"developer": "custom",
+	"description": "Sends a death screenshot to a Telegram channel",
+	"resources": {
+		"sprites": [
+			"resources/*.png"
+		]
+	},
+	"settings": {
+		"runs-title": {
+			"type": "title",
+			"name": "Runs - level defaults",
+			"description": "Per-level settings live in the pause menu (Telegram button). These defaults are used only for levels you haven't set up yet."
+		},
+		"default-enabled": {
+			"type": "bool",
+			"name": "Enable unconfigured levels",
+			"default": false
+		},
+		"run-progress-enabled": {
+			"type": "bool",
+			"name": "Default mode: minimum run progress",
+			"description": "Off: Start positions mode. On: Minimum run progress mode.",
+			"default": false
+		},
+		"default-min": {
+			"type": "int",
+			"name": "Default minimum end percent",
+			"description": "Start positions mode: a run is sent when it ends at or above this percent.",
+			"default": 0,
+			"min": 0,
+			"max": 100
+		},
+		"minimum-run-progress": {
+			"type": "int",
+			"name": "Default minimum run length (%)",
+			"description": "Minimum run progress mode: 4% -> 54% counts as a 50% run. 0 = every run is sent.",
+			"default": 0,
+			"min": 0,
+			"max": 100
+		},
+		"telegram-title": {
+			"type": "title",
+			"name": "Telegram",
+			"description": "The bot token is entered in the pause menu (Telegram button) and is always hidden."
+		},
+		"chat-id": {
+			"type": "string",
+			"name": "Channel (@name or -100...)",
+			"default": "",
+			"filter": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-"
+		},
+		"messages-title": {
+			"type": "title",
+			"name": "Messages",
+			"description": "Placeholders: {player}, {percent}, {start}, {end}, {level}"
+		},
+		"msg-death": {
+			"type": "string",
+			"name": "Death message",
+			"description": "Death from 0%. Placeholders: {player}, {percent}, {level}",
+			"default": "{player} died at {percent}% on {level}."
+		},
+		"msg-run": {
+			"type": "string",
+			"name": "Run message",
+			"description": "Start position, practice or noclip run. Placeholders: {player}, {start}, {end}, {level}",
+			"default": "{player} got a {start}-{end}% run on {level}."
+		},
+		"msg-beat": {
+			"type": "string",
+			"name": "Level complete message",
+			"description": "Level beaten from 0%. Placeholders: {player}, {level}",
+			"default": "{player} beat {level}!"
+		},
+		"custom-nickname": {
+			"type": "bool",
+			"name": "Use custom nickname",
+			"description": "Use the nickname below instead of your GD username",
+			"default": false
+		},
+		"nickname": {
+			"type": "string",
+			"name": "Nickname",
+			"default": "",
+			"enable-if": "custom-nickname"
+		},
+		"extra-title": {
+			"type": "title",
+			"name": "Extra"
+		},
+		"show-decimals": {
+			"type": "bool",
+			"name": "Show decimals",
+			"description": "Off: whole percentages (truncated). On: rounded to the chosen number of decimal places.",
+			"default": false
+		},
+		"decimal-places": {
+			"type": "int",
+			"name": "Decimal places",
+			"default": 2,
+			"min": 1,
+			"max": 4,
+			"enable-if": "show-decimals"
+		},
+		"only-best": {
+			"type": "bool",
+			"name": "Only new bests",
+			"description": "Start positions mode only: deaths from 0% are sent only when they beat your best. Does not affect start position, practice or noclip runs.",
+			"default": false
+		},
+		"send-noclip": {
+			"type": "bool",
+			"name": "Noclip runs",
+			"description": "With a noclip mod, every collision ends a run and starts a new one.",
+			"default": true
+		}
+	}
+}
