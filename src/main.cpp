@@ -131,7 +131,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         std::string runsText = fmt::format("{}-{}", startInt, endInt);
         int progCount = 1;
         bool isProg = false;
-        if (completed && startInt > 0) {
+        if (completed && startInt > 0 && cfg::setting<bool>("show-progs")) {
             auto minLength = static_cast<int>(cfg::setting<int64_t>("history-min-length"));
             if (auto cover = history::cover(key, minLength, startInt)) {
                 progCount = static_cast<int>(cover->size()) + 1;
@@ -146,10 +146,21 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         }
 
         std::string templ;
-        if (completed && isProg) templ = cfg::setting<std::string>("msg-prog");
-        else if (completed && fromZero) templ = cfg::setting<std::string>("msg-beat");
-        else if (fromZero) templ = cfg::setting<std::string>("msg-death");
-        else templ = cfg::setting<std::string>("msg-run");
+        if (completed && isProg) templ = cfg::setting<std::string>("message-prog");
+        else if (completed && fromZero) templ = cfg::setting<std::string>("message-beat");
+        else if (fromZero) templ = cfg::setting<std::string>("message-death");
+        else templ = cfg::setting<std::string>("message-run");
+
+        bool showSession = cfg::setting<bool>("show-count-session");
+        bool showTotal = cfg::setting<bool>("show-count-total");
+        std::string countsText;
+        if (showSession && showTotal) countsText = fmt::format(" x{} (total x{})", counts.session, counts.total);
+        else if (showSession) countsText = fmt::format(" x{}", counts.session);
+        else if (showTotal) countsText = fmt::format(" (total x{})", counts.total);
+
+        int attempts = m_level->m_attempts.value();
+        std::string attemptsText = cfg::setting<bool>("show-attempts")
+            ? fmt::format(" Attempts: {}", attempts) : std::string();
 
         auto caption = cfg::fillTemplate(templ, {
             { "player", cfg::playerName() },
@@ -159,7 +170,9 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             { "end", endText },
             { "count", std::to_string(counts.session) },
             { "total", std::to_string(counts.total) },
-            { "attempts", std::to_string(m_level->m_attempts.value()) },
+            { "attempts", std::to_string(attempts) },
+            { "attemptsText", attemptsText },
+            { "counts", countsText },
             { "runs", runsText },
             { "progcount", std::to_string(progCount) },
         });

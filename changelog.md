@@ -1,3 +1,10 @@
+# v2.2.0
+- Message settings were renamed, so the new default texts (with the run counters) apply instead of the old saved ones
+- New switches: run count for this session, run count for all time, attempts, progs
+- Progs: up to 8 runs by default (adjustable up to 20)
+- Gray settings window
+- New placeholders: {counts}, {attemptsText}
+
 # v2.1.0
 - Discord support: the same screenshot and caption go to Telegram and/or Discord (bot token + channel ID, separate on/off switches)
 - Run counters: `x{count}` (this session) and `x{total}` (all time) for the same run, e.g. "18-54% x2 (total x19)"

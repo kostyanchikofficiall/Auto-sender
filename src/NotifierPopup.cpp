@@ -52,7 +52,8 @@ NotifierPopup* NotifierPopup::create(PlayLayer* layer) {
 }
 
 bool NotifierPopup::init(PlayLayer* layer) {
-    if (!Popup::init(WIDTH, HEIGHT)) return false;
+    // GJ_square02 is the gray panel (the default GJ_square01 is brown)
+    if (!Popup::init(WIDTH, HEIGHT, "GJ_square02.png")) return false;
 
     m_key = cfg::levelKey(layer->m_level);
     m_startPos = collectStartPositions(layer);

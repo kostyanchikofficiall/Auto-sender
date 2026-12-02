@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v2.1.0",
+	"version": "v2.2.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -73,31 +73,55 @@
 		"messages-title": {
 			"type": "title",
 			"name": "Messages",
-			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {count} (this run, this session), {total} (this run, all time), {attempts}, {runs}, {progcount}"
+			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {counts} (\" x2 (total x19)\" - see the show-count settings), {count} (this session), {total} (all time), {attempts}, {attemptsText} (\" Attempts: N\" or empty), {runs}, {progcount}"
 		},
-		"msg-death": {
+		"message-death": {
 			"type": "string",
 			"name": "Death message",
 			"description": "See Messages for placeholders",
-			"default": "{player} died at {percent}% on {level}. Attempts: {attempts}"
+			"default": "{player} died at {percent}% on {level}.{attemptsText}"
 		},
-		"msg-run": {
+		"message-run": {
 			"type": "string",
 			"name": "Run message",
 			"description": "See Messages for placeholders",
-			"default": "{player} got a run {start}-{end}% x{count} (total x{total}) on {level}. Attempts: {attempts}"
+			"default": "{player} got a run {start}-{end}%{counts} on {level}.{attemptsText}"
 		},
-		"msg-beat": {
+		"message-beat": {
 			"type": "string",
 			"name": "Level complete message",
 			"description": "See Messages for placeholders",
-			"default": "{player} beat {level}! Attempts: {attempts}"
+			"default": "{player} beat {level}!{attemptsText}"
 		},
-		"msg-prog": {
+		"message-prog": {
 			"type": "string",
 			"name": "Prog message",
-			"description": "Level beaten by combining several runs. Placeholders: {player}, {level}, {progcount}, {runs}, {attempts}",
-			"default": "{player} beat {level} in {progcount} runs: {runs}. Attempts: {attempts}"
+			"description": "Level beaten by combining several runs. See Messages for placeholders",
+			"default": "{player} beat {level} in {progcount} runs: {runs}.{attemptsText}"
+		},
+		"show-count-session": {
+			"type": "bool",
+			"name": "Show run count: this session",
+			"description": "Adds \" x2\" to run messages when the same run (same start and end %) happened again since the game was launched. Used by {counts}.",
+			"default": true
+		},
+		"show-count-total": {
+			"type": "bool",
+			"name": "Show run count: all time",
+			"description": "Adds \" (total x19)\" to run messages. Used by {counts}.",
+			"default": true
+		},
+		"show-attempts": {
+			"type": "bool",
+			"name": "Show attempts",
+			"description": "Adds \"Attempts: N\" to messages. Used by {attemptsText}.",
+			"default": true
+		},
+		"show-progs": {
+			"type": "bool",
+			"name": "Show progs",
+			"description": "When a level is beaten by combining several runs, list them (prog message).",
+			"default": true
 		},
 		"custom-nickname": {
 			"type": "bool",
@@ -133,8 +157,8 @@
 		"prog-max-runs": {
 			"type": "int",
 			"name": "Prog: maximum runs",
-			"description": "Beating a level in more runs than this uses the normal message.",
-			"default": 5,
+			"description": "Beating a level in more runs than this uses the normal message. Up to 20.",
+			"default": 8,
 			"min": 2,
 			"max": 20
 		},
