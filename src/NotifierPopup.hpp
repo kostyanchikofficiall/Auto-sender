@@ -6,9 +6,11 @@
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/TextInput.hpp>
 
-// Pause-menu popup with two tabs:
+#include <array>
+
+// Pause-menu popup with three tabs:
 //  - Runs: per-level settings (enabled, mode, thresholds per start position)
-//  - Telegram: bot token (hidden), channel, test message
+//  - Telegram / Discord: bot token (hidden), channel, on/off, test message
 class NotifierPopup : public geode::Popup {
 public:
     static NotifierPopup* create(PlayLayer* layer);
@@ -17,9 +19,9 @@ public:
 protected:
     bool init(PlayLayer* layer);
 
-    void showTab(bool telegram);
+    void showTab(size_t tab);
     void buildRunsTab();
-    void buildTelegramTab();
+    void buildServiceTab(cfg::Service service);
     void buildRows();
     void updateModeVisibility();
     void markDirty();
@@ -32,23 +34,26 @@ protected:
     );
     cocos2d::CCMenu* addMenu(cocos2d::CCNode* parent);
 
+    static size_t index(cfg::Service service) { return service == cfg::Service::Telegram ? 0 : 1; }
+
     std::string m_key;
     StartPosInfo m_startPos;
     cfg::LevelConfig m_config;
-    std::string m_token;
-    std::string m_chatID;
+    std::array<std::string, 2> m_token;
+    std::array<std::string, 2> m_chat;
+    std::array<bool, 2> m_on{};
     bool m_dirty = false;
     size_t m_page = 0;
 
-    cocos2d::CCNode* m_runsTab = nullptr;
-    cocos2d::CCNode* m_telegramTab = nullptr;
+    std::array<cocos2d::CCNode*, 3> m_tabs{};
+    std::array<CCMenuItemSpriteExtra*, 3> m_tabButtons{};
     cocos2d::CCNode* m_runModeNode = nullptr;
     cocos2d::CCNode* m_startPosNode = nullptr;
     cocos2d::CCNode* m_rowsNode = nullptr;
+    cocos2d::CCMenu* m_pageMenu = nullptr;
     cocos2d::CCLabelBMFont* m_pageLabel = nullptr;
     cocos2d::CCLabelBMFont* m_status = nullptr;
-    CCMenuItemSpriteExtra* m_runsTabBtn = nullptr;
-    CCMenuItemSpriteExtra* m_telegramTabBtn = nullptr;
-    geode::TextInput* m_tokenInput = nullptr;
-    geode::TextInput* m_chatInput = nullptr;
+    CCMenuItemSpriteExtra* m_resetButton = nullptr;
+    std::array<geode::TextInput*, 2> m_tokenInput{};
+    std::array<geode::TextInput*, 2> m_chatInput{};
 };

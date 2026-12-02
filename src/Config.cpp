@@ -93,20 +93,34 @@ namespace cfg {
         );
     }
 
-    std::string token() {
-        return savedOr<std::string>("bot-token", "");
+    std::string token(Service service) {
+        return savedOr<std::string>(service == Service::Telegram ? "bot-token" : "discord-token", "");
     }
 
-    void setToken(std::string const& value) {
-        Mod::get()->setSavedValue<std::string>("bot-token", value);
+    void setToken(Service service, std::string const& value) {
+        Mod::get()->setSavedValue<std::string>(service == Service::Telegram ? "bot-token" : "discord-token", value);
     }
 
-    std::string chatID() {
-        return setting<std::string>("chat-id");
+    std::string chatID(Service service) {
+        if (service == Service::Telegram) return setting<std::string>("chat-id");
+        return savedOr<std::string>("discord-channel", "");
     }
 
-    void setChatID(std::string const& id) {
-        Mod::get()->setSettingValue<std::string>("chat-id", id);
+    void setChatID(Service service, std::string const& id) {
+        if (service == Service::Telegram) Mod::get()->setSettingValue<std::string>("chat-id", id);
+        else Mod::get()->setSavedValue<std::string>("discord-channel", id);
+    }
+
+    bool serviceEnabled(Service service) {
+        return setting<bool>(service == Service::Telegram ? "telegram-enabled" : "discord-enabled");
+    }
+
+    void setServiceEnabled(Service service, bool enabled) {
+        Mod::get()->setSettingValue<bool>(service == Service::Telegram ? "telegram-enabled" : "discord-enabled", enabled);
+    }
+
+    bool serviceReady(Service service) {
+        return serviceEnabled(service) && !token(service).empty() && !chatID(service).empty();
     }
 
     std::string playerName() {
@@ -133,19 +147,10 @@ namespace cfg {
         return fmt::format("{:.{}f}", shown, places);
     }
 
-    std::string fillTemplate(
-        std::string text,
-        std::string const& player,
-        std::string const& level,
-        std::string const& percent,
-        std::string const& start,
-        std::string const& end
-    ) {
-        replaceAll(text, "{player}", player);
-        replaceAll(text, "{level}", level);
-        replaceAll(text, "{percent}", percent);
-        replaceAll(text, "{start}", start);
-        replaceAll(text, "{end}", end);
+    std::string fillTemplate(std::string text, Vars const& vars) {
+        for (auto const& [name, value] : vars) {
+            replaceAll(text, "{" + name + "}", value);
+        }
         return text;
     }
 }

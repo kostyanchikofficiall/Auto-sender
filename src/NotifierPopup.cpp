@@ -1,5 +1,6 @@
 #include "NotifierPopup.hpp"
-#include "Telegram.hpp"
+#include "History.hpp"
+#include "Notify.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
@@ -7,15 +8,17 @@
 #include <Geode/binding/PlayLayer.hpp>
 
 using namespace geode::prelude;
+using cfg::Service;
 
 namespace {
     constexpr float WIDTH = 380.f;
-    constexpr float HEIGHT = 270.f;
+    constexpr float HEIGHT = 290.f;
     constexpr size_t ROWS_PER_PAGE = 4;
     constexpr char const* TOKEN_FILTER =
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_-";
-    constexpr char const* CHAT_FILTER =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
+    constexpr char const* TELEGRAM_CHAT_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-";
+    constexpr char const* DISCORD_CHAT_FILTER = "0123456789";
 
     int parsePercent(std::string const& text) {
         return std::clamp(utils::numFromString<int>(text).unwrapOr(0), 0, 100);
@@ -31,6 +34,10 @@ namespace {
             onChange(parsePercent(text));
         });
         return input;
+    }
+
+    char const* serviceTitle(Service service) {
+        return service == Service::Telegram ? "Telegram" : "Discord";
     }
 }
 
@@ -50,26 +57,26 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_key = cfg::levelKey(layer->m_level);
     m_startPos = collectStartPositions(layer);
     m_config = cfg::load(m_key, m_startPos.percents.size() + 1);
-    m_token = cfg::token();
-    m_chatID = cfg::chatID();
+    for (auto service : { Service::Telegram, Service::Discord }) {
+        auto i = index(service);
+        m_token[i] = cfg::token(service);
+        m_chat[i] = cfg::chatID(service);
+        m_on[i] = cfg::serviceEnabled(service);
+    }
 
-    this->setTitle("Telegram Notifier");
+    this->setTitle("Notifier");
 
     // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    m_runsTabBtn = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Runs", 80, true, "bigFont.fnt", "GJ_button_01.png", 26.f, .5f),
-        [this](auto) { this->showTab(false); }
-    );
-    m_runsTabBtn->setPosition({ WIDTH / 2 - 50.f, HEIGHT - 50.f });
-    tabs->addChild(m_runsTabBtn);
-
-    m_telegramTabBtn = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Telegram", 80, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .5f),
-        [this](auto) { this->showTab(true); }
-    );
-    m_telegramTabBtn->setPosition({ WIDTH / 2 + 50.f, HEIGHT - 50.f });
-    tabs->addChild(m_telegramTabBtn);
+    char const* names[3] = { "Runs", "Telegram", "Discord" };
+    for (size_t i = 0; i < 3; i++) {
+        m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create(names[i], 70, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .5f),
+            [this, i](auto) { this->showTab(i); }
+        );
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.f) * 90.f, HEIGHT - 46.f });
+        tabs->addChild(m_tabButtons[i]);
+    }
 
     // save button + status line
     auto saveBtn = CCMenuItemExt::createSpriteExtra(
@@ -79,21 +86,24 @@ bool NotifierPopup::init(PlayLayer* layer) {
             this->setStatus("All changes saved", { 120, 255, 120 });
         }
     );
-    saveBtn->setPosition({ WIDTH / 2, 24.f });
+    saveBtn->setPosition({ WIDTH / 2 + 50.f, 22.f });
     tabs->addChild(saveBtn);
 
-    m_status = this->addLabel(m_mainLayer, "", { WIDTH / 2, 50.f }, .3f, { .5f, .5f });
+    m_status = this->addLabel(m_mainLayer, "", { WIDTH / 2, 46.f }, .3f, { .5f, .5f });
 
-    m_runsTab = CCNode::create();
-    m_mainLayer->addChild(m_runsTab);
-    m_telegramTab = CCNode::create();
-    m_mainLayer->addChild(m_telegramTab);
+    for (auto& tab : m_tabs) {
+        tab = CCNode::create();
+        m_mainLayer->addChild(tab);
+    }
 
     this->buildRunsTab();
-    this->buildTelegramTab();
+    this->buildServiceTab(Service::Telegram);
+    this->buildServiceTab(Service::Discord);
 
-    // open the Telegram tab first if the bot isn't set up yet
-    this->showTab(m_token.empty() || m_chatID.empty());
+    // open the service tab first if nothing is set up yet
+    bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
+    size_t first = anyReady ? 0 : 1;
+    this->showTab(first);
     return true;
 }
 
@@ -117,21 +127,20 @@ CCMenu* NotifierPopup::addMenu(CCNode* parent) {
     return menu;
 }
 
-void NotifierPopup::showTab(bool telegram) {
-    m_runsTab->setVisible(!telegram);
-    m_telegramTab->setVisible(telegram);
-    static_cast<ButtonSprite*>(m_runsTabBtn->getNormalImage())
-        ->updateBGImage(telegram ? "GJ_button_04.png" : "GJ_button_01.png");
-    static_cast<ButtonSprite*>(m_telegramTabBtn->getNormalImage())
-        ->updateBGImage(telegram ? "GJ_button_01.png" : "GJ_button_04.png");
-
-    // hidden text inputs must not receive touches
-    m_runsTab->setPositionX(telegram ? 10000.f : 0.f);
-    m_telegramTab->setPositionX(telegram ? 0.f : 10000.f);
+void NotifierPopup::showTab(size_t tab) {
+    for (size_t i = 0; i < m_tabs.size(); i++) {
+        bool active = i == tab;
+        m_tabs[i]->setVisible(active);
+        // hidden text inputs and buttons must not receive touches
+        m_tabs[i]->setPositionX(active ? 0.f : 10000.f);
+        static_cast<ButtonSprite*>(m_tabButtons[i]->getNormalImage())
+            ->updateBGImage(active ? "GJ_button_01.png" : "GJ_button_04.png");
+    }
 }
 
 void NotifierPopup::buildRunsTab() {
-    auto menu = this->addMenu(m_runsTab);
+    auto tab = m_tabs[0];
+    auto menu = this->addMenu(tab);
     float left = 30.f;
 
     auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
@@ -140,9 +149,9 @@ void NotifierPopup::buildRunsTab() {
         this->markDirty();
     });
     enabled->toggle(m_config.enabled);
-    enabled->setPosition({ left, HEIGHT - 82.f });
+    enabled->setPosition({ left, HEIGHT - 74.f });
     menu->addChild(enabled);
-    this->addLabel(m_runsTab, "Enabled for this level", { left + 18.f, HEIGHT - 82.f }, .4f);
+    this->addLabel(tab, "Enabled for this level", { left + 18.f, HEIGHT - 74.f }, .4f);
 
     auto mode = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
         m_config.runMode = !t->isToggled();
@@ -150,43 +159,62 @@ void NotifierPopup::buildRunsTab() {
         this->updateModeVisibility();
     });
     mode->toggle(m_config.runMode);
-    mode->setPosition({ left, HEIGHT - 107.f });
+    mode->setPosition({ left, HEIGHT - 97.f });
     menu->addChild(mode);
-    this->addLabel(m_runsTab, "Mode: minimum run progress", { left + 18.f, HEIGHT - 107.f }, .4f);
+    this->addLabel(tab, "Mode: minimum run progress", { left + 18.f, HEIGHT - 97.f }, .4f);
     this->addLabel(
-        m_runsTab, "(off = Start positions mode)", { left + 18.f, HEIGHT - 121.f }, .5f,
+        tab, "(off = Start positions mode)", { left + 18.f, HEIGHT - 111.f }, .5f,
         { 0.f, .5f }, "chatFont.fnt"
     )->setColor({ 200, 200, 200 });
 
+    // reset run history of this level
+    m_resetButton = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Reset runs", "bigFont.fnt", "GJ_button_06.png", .5f),
+        [this](auto) {
+            createQuickPopup(
+                "Reset runs", "Forget all recorded runs and counters (x2, x19) of this level?",
+                "Cancel", "Reset",
+                [self = Ref(this)](FLAlertLayer*, bool reset) {
+                    if (!reset) return;
+                    history::reset(self->m_key);
+                    self->setStatus("Runs of this level were reset", { 120, 255, 120 });
+                }
+            );
+        }
+    );
+    m_resetButton->setPosition({ WIDTH / 2 - 70.f, 22.f });
+    menu->addChild(m_resetButton);
+
     // --- minimum run progress mode ---
     m_runModeNode = CCNode::create();
-    m_runsTab->addChild(m_runModeNode);
+    tab->addChild(m_runModeNode);
 
-    this->addLabel(m_runModeNode, "Minimum run length (%)", { left, HEIGHT - 150.f }, .4f);
+    this->addLabel(m_runModeNode, "Minimum run length (%)", { left, HEIGHT - 145.f }, .4f);
     auto minRun = percentInput(m_config.minRun, [this](int value) {
+        if (m_config.minRun == value) return;
         m_config.minRun = value;
         this->markDirty();
     });
-    minRun->setPosition({ WIDTH - 60.f, HEIGHT - 150.f });
+    minRun->setPosition({ WIDTH - 60.f, HEIGHT - 145.f });
     m_runModeNode->addChild(minRun);
 
     this->addLabel(
-        m_runModeNode, "Example: 4% -> 54% counts as a 50% run.", { left, HEIGHT - 175.f }, .55f,
+        m_runModeNode, "Example: 4% -> 54% counts as a 50% run.", { left, HEIGHT - 172.f }, .55f,
         { 0.f, .5f }, "chatFont.fnt"
     );
     this->addLabel(
         m_runModeNode, "0% = every run is sent. Noclip: every collision starts a new run.",
-        { left, HEIGHT - 190.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
+        { left, HEIGHT - 187.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
     );
 
     // --- start positions mode ---
     m_startPosNode = CCNode::create();
-    m_runsTab->addChild(m_startPosNode);
+    tab->addChild(m_startPosNode);
 
-    this->addLabel(m_startPosNode, "Start", { left, HEIGHT - 140.f }, .35f)->setColor({ 255, 200, 80 });
-    this->addLabel(m_startPosNode, "Notify", { WIDTH - 130.f, HEIGHT - 140.f }, .35f, { .5f, .5f })
+    this->addLabel(m_startPosNode, "Start", { left, HEIGHT - 128.f }, .35f)->setColor({ 255, 200, 80 });
+    this->addLabel(m_startPosNode, "Notify", { WIDTH - 130.f, HEIGHT - 128.f }, .35f, { .5f, .5f })
         ->setColor({ 255, 200, 80 });
-    this->addLabel(m_startPosNode, "Min end %", { WIDTH - 60.f, HEIGHT - 140.f }, .35f, { .5f, .5f })
+    this->addLabel(m_startPosNode, "Min end %", { WIDTH - 60.f, HEIGHT - 128.f }, .35f, { .5f, .5f })
         ->setColor({ 255, 200, 80 });
 
     m_rowsNode = CCNode::create();
@@ -194,20 +222,21 @@ void NotifierPopup::buildRunsTab() {
 
     size_t rows = m_startPos.percents.size() + 1;
     if (rows > ROWS_PER_PAGE) {
-        auto pageMenu = this->addMenu(m_startPosNode);
+        // page controls sit in their own strip below the rows
+        m_pageMenu = this->addMenu(m_startPosNode);
         auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-        prevSpr->setScale(.45f);
+        prevSpr->setScale(.4f);
         auto prev = CCMenuItemExt::createSpriteExtra(prevSpr, [this](auto) {
             if (m_page > 0) {
                 m_page--;
                 this->buildRows();
             }
         });
-        prev->setPosition({ WIDTH - 110.f, 72.f });
-        pageMenu->addChild(prev);
+        prev->setPosition({ WIDTH / 2 - 45.f, 66.f });
+        m_pageMenu->addChild(prev);
 
         auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-        nextSpr->setScale(.45f);
+        nextSpr->setScale(.4f);
         nextSpr->setFlipX(true);
         auto next = CCMenuItemExt::createSpriteExtra(nextSpr, [this](auto) {
             size_t pages = (m_startPos.percents.size() + ROWS_PER_PAGE) / ROWS_PER_PAGE;
@@ -216,10 +245,10 @@ void NotifierPopup::buildRunsTab() {
                 this->buildRows();
             }
         });
-        next->setPosition({ WIDTH - 30.f, 72.f });
-        pageMenu->addChild(next);
+        next->setPosition({ WIDTH / 2 + 45.f, 66.f });
+        m_pageMenu->addChild(next);
 
-        m_pageLabel = this->addLabel(m_startPosNode, "", { WIDTH - 70.f, 72.f }, .35f, { .5f, .5f });
+        m_pageLabel = this->addLabel(m_startPosNode, "", { WIDTH / 2, 66.f }, .4f, { .5f, .5f });
         // start on the page with the active start position
         m_page = m_startPos.activeRow / ROWS_PER_PAGE;
     }
@@ -227,7 +256,7 @@ void NotifierPopup::buildRunsTab() {
     if (m_startPos.percents.empty()) {
         this->addLabel(
             m_startPosNode, "No start positions in this level - only runs from 0% count.",
-            { left, 72.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
+            { left, 66.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
         )->setColor({ 200, 200, 200 });
     }
 
@@ -244,7 +273,7 @@ void NotifierPopup::buildRows() {
     size_t last = std::min(rows, first + ROWS_PER_PAGE);
 
     for (size_t row = first; row < last; row++) {
-        float y = HEIGHT - 162.f - static_cast<float>(row - first) * 22.f;
+        float y = HEIGHT - 150.f - static_cast<float>(row - first) * 21.f;
 
         std::string name = row == 0
             ? "From 0%"
@@ -263,6 +292,7 @@ void NotifierPopup::buildRows() {
         menu->addChild(toggle);
 
         auto input = percentInput(m_config.rowMin[row], [this, row](int value) {
+            if (m_config.rowMin[row] == value) return;
             m_config.rowMin[row] = value;
             this->markDirty();
         });
@@ -284,69 +314,92 @@ void NotifierPopup::updateModeVisibility() {
     m_startPosNode->setPositionX(m_config.runMode ? 10000.f : 0.f);
 }
 
-void NotifierPopup::buildTelegramTab() {
+void NotifierPopup::buildServiceTab(Service service) {
+    auto tab = m_tabs[service == Service::Telegram ? 1 : 2];
+    auto i = index(service);
+    bool telegram = service == Service::Telegram;
     float left = 30.f;
 
-    this->addLabel(m_telegramTab, "Bot token", { left, HEIGHT - 85.f }, .4f);
-    m_tokenInput = TextInput::create(210.f, "Bot token (always hidden)");
-    m_tokenInput->setFilter(TOKEN_FILTER);
-    m_tokenInput->setPasswordMode(true);
-    m_tokenInput->setScale(.8f);
-    m_tokenInput->setString(m_token);
-    m_tokenInput->setPosition({ WIDTH - 110.f, HEIGHT - 85.f });
-    m_tokenInput->setCallback([this](std::string const& text) {
-        m_token = text;
+    auto menu = this->addMenu(tab);
+
+    auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this, i](CCMenuItemToggler* t) {
+        m_on[i] = !t->isToggled();
         this->markDirty();
     });
-    m_telegramTab->addChild(m_tokenInput);
+    enabled->toggle(m_on[i]);
+    enabled->setPosition({ left, HEIGHT - 76.f });
+    menu->addChild(enabled);
+    this->addLabel(tab, fmt::format("Send to {}", serviceTitle(service)), { left + 18.f, HEIGHT - 76.f }, .4f);
 
-    this->addLabel(m_telegramTab, "Channel", { left, HEIGHT - 117.f }, .4f);
-    m_chatInput = TextInput::create(210.f, "@name or -100...");
-    m_chatInput->setFilter(CHAT_FILTER);
-    m_chatInput->setScale(.8f);
-    m_chatInput->setString(m_chatID);
-    m_chatInput->setPosition({ WIDTH - 110.f, HEIGHT - 117.f });
-    m_chatInput->setCallback([this](std::string const& text) {
-        m_chatID = text;
+    this->addLabel(tab, "Bot token", { left, HEIGHT - 106.f }, .4f);
+    auto tokenInput = TextInput::create(210.f, "Bot token (always hidden)");
+    tokenInput->setFilter(TOKEN_FILTER);
+    tokenInput->setPasswordMode(true);
+    tokenInput->setScale(.8f);
+    tokenInput->setString(m_token[i]);
+    tokenInput->setPosition({ WIDTH - 110.f, HEIGHT - 106.f });
+    tokenInput->setCallback([this, i](std::string const& text) {
+        if (m_token[i] == text) return;
+        m_token[i] = text;
         this->markDirty();
     });
-    m_telegramTab->addChild(m_chatInput);
+    tab->addChild(tokenInput);
+    m_tokenInput[i] = tokenInput;
 
-    auto menu = this->addMenu(m_telegramTab);
+    this->addLabel(tab, telegram ? "Channel" : "Channel ID", { left, HEIGHT - 134.f }, .4f);
+    auto chatInput = TextInput::create(210.f, telegram ? "@name or -100..." : "Channel ID (numbers)");
+    chatInput->setFilter(telegram ? TELEGRAM_CHAT_FILTER : DISCORD_CHAT_FILTER);
+    chatInput->setScale(.8f);
+    chatInput->setString(m_chat[i]);
+    chatInput->setPosition({ WIDTH - 110.f, HEIGHT - 134.f });
+    chatInput->setCallback([this, i](std::string const& text) {
+        if (m_chat[i] == text) return;
+        m_chat[i] = text;
+        this->markDirty();
+    });
+    tab->addChild(chatInput);
+    m_chatInput[i] = chatInput;
 
     auto clear = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Clear token", "bigFont.fnt", "GJ_button_06.png", .45f),
-        [this](auto) {
-            m_token.clear();
-            m_tokenInput->setString("");
+        [this, i](auto) {
+            m_token[i].clear();
+            m_tokenInput[i]->setString("");
             this->markDirty();
             this->setStatus("Token cleared - press Save to apply", { 255, 200, 80 });
         }
     );
-    clear->setPosition({ WIDTH / 2 - 60.f, HEIGHT - 150.f });
+    clear->setPosition({ WIDTH / 2 - 60.f, HEIGHT - 166.f });
     menu->addChild(clear);
 
     auto test = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Send test", "bigFont.fnt", "GJ_button_02.png", .45f),
-        [this](auto) {
+        [this, service, i](auto) {
             this->setStatus("Sending test message...", { 255, 255, 255 });
-            telegram::sendTestMessage(m_token, m_chatID, [self = Ref(this)](bool ok, std::string error) {
+            notify::sendTest(service, m_token[i], m_chat[i], [self = Ref(this)](bool ok, std::string error) {
                 if (ok) self->setStatus("Test message sent!", { 120, 255, 120 });
                 else self->setStatus(error, { 255, 110, 110 });
             });
         }
     );
-    test->setPosition({ WIDTH / 2 + 60.f, HEIGHT - 150.f });
+    test->setPosition({ WIDTH / 2 + 60.f, HEIGHT - 166.f });
     menu->addChild(test);
 
-    char const* help[] = {
-        "1. Create a bot with @BotFather and copy its token.",
-        "2. Add the bot to your channel as an admin.",
-        "3. Paste the token and channel, press Send test, then Save.",
-    };
-    for (int i = 0; i < 3; i++) {
+    std::array<char const*, 3> help = telegram
+        ? std::array<char const*, 3>{
+            "1. Create a bot with @BotFather and copy its token.",
+            "2. Add the bot to your channel as an admin.",
+            "3. Paste the token and channel, press Send test, then Save.",
+        }
+        : std::array<char const*, 3>{
+            "1. Create a bot in the Discord Developer Portal, copy its token.",
+            "2. Invite it to your server (Send Messages + Attach Files).",
+            "3. Enable Developer Mode, copy the channel ID, press Send test.",
+        };
+    for (size_t line = 0; line < help.size(); line++) {
         this->addLabel(
-            m_telegramTab, help[i], { left, HEIGHT - 180.f - i * 14.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
+            tab, help[line], { left, HEIGHT - 196.f - static_cast<float>(line) * 14.f }, .55f,
+            { 0.f, .5f }, "chatFont.fnt"
         );
     }
 }
@@ -370,8 +423,12 @@ void NotifierPopup::setStatus(std::string const& text, ccColor3B color) {
 
 void NotifierPopup::save() {
     cfg::save(m_key, m_config);
-    cfg::setToken(m_token);
-    cfg::setChatID(m_chatID);
+    for (auto service : { Service::Telegram, Service::Discord }) {
+        auto i = index(service);
+        cfg::setToken(service, m_token[i]);
+        cfg::setChatID(service, m_chat[i]);
+        cfg::setServiceEnabled(service, m_on[i]);
+    }
     m_dirty = false;
 }
 

@@ -30,24 +30,25 @@ namespace cfg {
     bool rowEnabled(std::string const& key, size_t row);
     int rowMinimum(std::string const& key, size_t row);
 
-    std::string token();
-    void setToken(std::string const& token);
-    std::string chatID();
-    void setChatID(std::string const& id);
+    enum class Service { Telegram, Discord };
+
+    std::string token(Service service);
+    void setToken(Service service, std::string const& token);
+    std::string chatID(Service service);
+    void setChatID(Service service, std::string const& id);
+    bool serviceEnabled(Service service);
+    void setServiceEnabled(Service service, bool enabled);
+    // enabled in the settings AND token + channel are filled in
+    bool serviceReady(Service service);
 
     std::string playerName();
     std::string formatPercent(double value);
     // Value used for threshold comparisons, matching what is displayed.
     double displayedPercent(double value);
 
-    std::string fillTemplate(
-        std::string text,
-        std::string const& player,
-        std::string const& level,
-        std::string const& percent,
-        std::string const& start,
-        std::string const& end
-    );
+    using Vars = std::vector<std::pair<std::string, std::string>>;
+    // Replaces {name} placeholders with the given values.
+    std::string fillTemplate(std::string text, Vars const& vars);
 
     template <class T>
     T setting(std::string_view key) {

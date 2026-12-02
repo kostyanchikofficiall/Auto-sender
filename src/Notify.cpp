@@ -1,0 +1,304 @@
+#include "Notify.hpp"
+#include "Config.hpp"
+
+#include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <memory>
+#include <thread>
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#define STBI_WRITE_NO_STDIO
+#include "external/stb_image_write.h"
+
+using namespace geode::prelude;
+using cfg::Service;
+
+namespace {
+    constexpr size_t MAX_QUEUE = 12;         // pending uploads (all services)
+    constexpr int MAX_ENCODING = 2;          // screenshots being encoded at once
+    constexpr int MAX_WIDTH = 1920;          // screenshots are downscaled above this width
+    constexpr int JPEG_QUALITY = 88;
+    constexpr size_t PHOTO_LIMIT = 8 * 1024 * 1024; // Discord's default upload limit is 10 MB
+    constexpr size_t TELEGRAM_CAPTION_LIMIT = 1024;
+    constexpr size_t DISCORD_CAPTION_LIMIT = 2000;
+    constexpr char const* DISCORD_UA = "DiscordBot (https://github.com/geode-sdk/geode, 1.0)";
+
+    struct Job {
+        std::shared_ptr<ByteVector> jpeg; // shared between services
+        std::string caption;
+        Service service;
+    };
+
+    std::deque<Job> s_queue;
+    bool s_sending = false;
+    std::atomic<int> s_encoding = 0;
+
+    struct RawImage {
+        std::vector<uint8_t> rgba;
+        int width = 0;
+        int height = 0;
+    };
+
+    char const* serviceName(Service service) {
+        return service == Service::Telegram ? "Telegram" : "Discord";
+    }
+
+    // Counts characters conservatively by bytes; never cuts a UTF-8 sequence in half.
+    std::string trimText(std::string text, size_t limit) {
+        if (text.size() <= limit) return text;
+        size_t cut = limit;
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) cut--;
+        text.resize(cut);
+        return text;
+    }
+
+    std::string describeError(web::WebResponse const& res) {
+        if (auto json = res.json(); json.isOk()) {
+            auto& value = json.unwrap();
+            // Telegram: {"description": "..."}   Discord: {"message": "..."}
+            for (auto field : { "description", "message" }) {
+                auto text = value[field].asString();
+                if (text.isOk()) return fmt::format("HTTP {}: {}", res.code(), text.unwrap());
+            }
+        }
+        auto msg = res.errorMessage();
+        if (!msg.empty()) return std::string(msg);
+        return fmt::format("HTTP {}", res.code());
+    }
+
+    void notifyError(std::string const& text) {
+        log::error("{}", text);
+        // avoid spamming notifications when many uploads fail in a row
+        static std::optional<std::chrono::steady_clock::time_point> lastShown;
+        auto now = std::chrono::steady_clock::now();
+        if (lastShown && now - *lastShown < std::chrono::seconds(5)) return;
+        lastShown = now;
+        Notification::create(text, NotificationIcon::Error, 3.f)->show();
+    }
+
+    void sendNext();
+
+    void finishCurrent() {
+        s_sending = false;
+        sendNext();
+    }
+
+    void onResult(Service service, web::WebResponse res) {
+        if (!res.ok()) {
+            notifyError(fmt::format("{}: upload failed ({})", serviceName(service), describeError(res)));
+        }
+        finishCurrent();
+    }
+
+    void sendNext() {
+        if (s_sending || s_queue.empty()) return;
+
+        Job job = std::move(s_queue.front());
+        s_queue.pop_front();
+
+        // credentials may have been cleared while the job was waiting
+        auto token = cfg::token(job.service);
+        auto chat = cfg::chatID(job.service);
+        if (token.empty() || chat.empty()) {
+            sendNext();
+            return;
+        }
+
+        s_sending = true;
+        auto span = ByteSpan(job.jpeg->data(), job.jpeg->size());
+        auto req = web::WebRequest();
+        req.timeout(asp::Duration::fromSecsF32(60.f));
+
+        if (job.service == Service::Telegram) {
+            web::MultipartForm form;
+            form.param("chat_id", chat);
+            if (!job.caption.empty()) {
+                form.param("caption", trimText(job.caption, TELEGRAM_CAPTION_LIMIT));
+            }
+            form.file("photo", span, "screenshot.jpg", "image/jpeg");
+            req.bodyMultipart(form);
+            async::spawn(
+                req.post(fmt::format("https://api.telegram.org/bot{}/sendPhoto", token)),
+                [](web::WebResponse res) { onResult(Service::Telegram, std::move(res)); }
+            );
+        }
+        else {
+            web::MultipartForm form;
+            auto payload = matjson::makeObject({
+                { "content", trimText(job.caption, DISCORD_CAPTION_LIMIT) },
+            });
+            form.param("payload_json", payload.dump(matjson::NO_INDENTATION));
+            form.file("files[0]", span, "screenshot.jpg", "image/jpeg");
+            req.bodyMultipart(form);
+            req.header("Authorization", "Bot " + token);
+            req.userAgent(DISCORD_UA);
+            async::spawn(
+                req.post(fmt::format("https://discord.com/api/v10/channels/{}/messages", chat)),
+                [](web::WebResponse res) { onResult(Service::Discord, std::move(res)); }
+            );
+        }
+    }
+
+    void enqueue(ByteVector jpeg, std::string const& caption, std::vector<Service> const& services) {
+        if (jpeg.empty() || jpeg.size() > PHOTO_LIMIT) {
+            log::warn("Screenshot is empty or larger than 8 MiB, dropped");
+            return;
+        }
+        auto shared = std::make_shared<ByteVector>(std::move(jpeg));
+        for (auto service : services) {
+            if (s_queue.size() >= MAX_QUEUE) {
+                log::warn("Upload queue is full, screenshot dropped");
+                break;
+            }
+            s_queue.push_back({ shared, caption, service });
+        }
+        sendNext();
+    }
+
+    std::optional<RawImage> capture() {
+        auto director = CCDirector::get();
+        auto scene = director->getRunningScene();
+        if (!scene) return std::nullopt;
+
+        auto size = director->getWinSize();
+        auto rt = CCRenderTexture::create(
+            static_cast<int>(size.width), static_cast<int>(size.height), kCCTexture2DPixelFormat_RGBA8888
+        );
+        if (!rt) return std::nullopt;
+
+        rt->begin();
+        scene->visit();
+        rt->end();
+
+        auto image = rt->newCCImage(true);
+        if (!image) return std::nullopt;
+
+        RawImage raw;
+        raw.width = image->getWidth();
+        raw.height = image->getHeight();
+        auto data = image->getData();
+        size_t bytes = static_cast<size_t>(raw.width) * raw.height * 4;
+        if (data && bytes > 0) {
+            raw.rgba.assign(data, data + bytes);
+        }
+        image->release();
+
+        if (raw.rgba.empty()) return std::nullopt;
+        return raw;
+    }
+
+    // Integer box downscale so the photo stays within MAX_WIDTH.
+    void downscale(RawImage& img) {
+        int factor = (img.width + MAX_WIDTH - 1) / MAX_WIDTH;
+        if (factor <= 1) return;
+
+        int w = img.width / factor;
+        int h = img.height / factor;
+        std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4);
+        int area = factor * factor;
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int sum[4] = { 0, 0, 0, 0 };
+                for (int dy = 0; dy < factor; dy++) {
+                    auto row = &img.rgba[(static_cast<size_t>(y * factor + dy) * img.width + x * factor) * 4];
+                    for (int dx = 0; dx < factor; dx++) {
+                        for (int c = 0; c < 4; c++) sum[c] += row[dx * 4 + c];
+                    }
+                }
+                auto dst = &out[(static_cast<size_t>(y) * w + x) * 4];
+                for (int c = 0; c < 4; c++) dst[c] = static_cast<uint8_t>(sum[c] / area);
+            }
+        }
+
+        img.rgba = std::move(out);
+        img.width = w;
+        img.height = h;
+    }
+
+    ByteVector encodeJPEG(RawImage const& img) {
+        ByteVector out;
+        stbi_write_jpg_to_func(
+            [](void* ctx, void* data, int size) {
+                auto vec = static_cast<ByteVector*>(ctx);
+                auto bytes = static_cast<uint8_t*>(data);
+                vec->insert(vec->end(), bytes, bytes + size);
+            },
+            &out, img.width, img.height, 4, img.rgba.data(), JPEG_QUALITY
+        );
+        return out;
+    }
+}
+
+namespace notify {
+    void sendScreenshot(std::string caption) {
+        std::vector<Service> services;
+        for (auto service : { Service::Telegram, Service::Discord }) {
+            if (cfg::serviceReady(service)) services.push_back(service);
+        }
+        if (services.empty()) {
+            notifyError("Notifier: no service is set up (open the pause menu -> Telegram button)");
+            return;
+        }
+        if (s_encoding.load() >= MAX_ENCODING) {
+            log::warn("Previous screenshots are still being encoded, frame dropped");
+            return;
+        }
+
+        auto raw = capture();
+        if (!raw) {
+            log::error("Screenshot capture failed");
+            return;
+        }
+
+        s_encoding++;
+        std::thread([img = std::move(*raw), caption = std::move(caption), services = std::move(services)]() mutable {
+            downscale(img);
+            auto jpeg = encodeJPEG(img);
+            s_encoding--;
+            geode::queueInMainThread(
+                [jpeg = std::move(jpeg), caption = std::move(caption), services = std::move(services)]() mutable {
+                    enqueue(std::move(jpeg), caption, services);
+                }
+            );
+        }).detach();
+    }
+
+    void sendTest(Service service, std::string token, std::string chatID, Function<void(bool, std::string)> callback) {
+        if (token.empty() || chatID.empty()) {
+            callback(false, token.empty() ? "Bot token is missing" : "Channel is missing");
+            return;
+        }
+
+        auto req = web::WebRequest();
+        req.timeout(asp::Duration::fromSecsF32(20.f));
+
+        std::string url;
+        if (service == Service::Telegram) {
+            req.bodyJSON(matjson::makeObject({
+                { "chat_id", chatID },
+                { "text", "Telegram Death Notifier is connected." },
+            }));
+            url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
+        }
+        else {
+            req.bodyJSON(matjson::makeObject({
+                { "content", "Death Notifier is connected." },
+            }));
+            req.header("Authorization", "Bot " + token);
+            req.userAgent(DISCORD_UA);
+            url = fmt::format("https://discord.com/api/v10/channels/{}/messages", chatID);
+        }
+
+        async::spawn(req.post(url), [callback = std::move(callback)](web::WebResponse res) mutable {
+            if (res.ok()) callback(true, "");
+            else callback(false, describeError(res));
+        });
+    }
+}

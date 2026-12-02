@@ -1,6 +1,7 @@
 #include "Config.hpp"
+#include "History.hpp"
 #include "NotifierPopup.hpp"
-#include "Telegram.hpp"
+#include "Notify.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EndLevelLayer.hpp>
@@ -88,8 +89,6 @@ class $modify(NotifierPlayLayer, PlayLayer) {
     void reportRun(float rawStart, float rawEnd, int previousBest, bool completed) {
         auto key = cfg::levelKey(m_level);
         auto startPos = collectStartPositions(this);
-        auto config = cfg::load(key, startPos.percents.size() + 1);
-        if (!config.enabled) return;
 
         bool practice = m_isPracticeMode;
         double start = rawStart;
@@ -98,6 +97,14 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         if (!practice && startPos.activeRow > 0) {
             start = std::max(start, startPos.percents[startPos.activeRow - 1]);
         }
+
+        // Every run is remembered (even for disabled levels), so counters and progs are complete.
+        int startInt = static_cast<int>(std::floor(std::clamp<double>(start, 0.0, 100.0)));
+        int endInt = completed ? 100 : static_cast<int>(std::floor(std::clamp<double>(rawEnd, 0.0, 100.0)));
+        auto counts = history::record(key, startInt, endInt);
+
+        auto config = cfg::load(key, startPos.percents.size() + 1);
+        if (!config.enabled) return;
 
         double shownStart = cfg::displayedPercent(start);
         double shownEnd = completed ? 100.0 : cfg::displayedPercent(rawEnd);
@@ -116,23 +123,52 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             }
         }
 
-        auto player = cfg::playerName();
-        std::string level = m_level->m_levelName;
         auto startText = cfg::formatPercent(shownStart);
         auto endText = completed ? std::string("100") : cfg::formatPercent(shownEnd);
 
+        // A prog: the level was beaten by combining several runs, e.g. 0-34, 25-76, 50-100.
+        // The completing run is the last one; the earlier ones come from the run history.
+        std::string runsText = fmt::format("{}-{}", startInt, endInt);
+        int progCount = 1;
+        bool isProg = false;
+        if (completed && startInt > 0) {
+            auto minLength = static_cast<int>(cfg::setting<int64_t>("history-min-length"));
+            if (auto cover = history::cover(key, minLength, startInt)) {
+                progCount = static_cast<int>(cover->size()) + 1;
+                auto minRuns = static_cast<int>(cfg::setting<int64_t>("prog-min-runs"));
+                auto maxRuns = static_cast<int>(cfg::setting<int64_t>("prog-max-runs"));
+                if (progCount >= minRuns && progCount <= maxRuns) {
+                    cover->push_back({ startInt, endInt });
+                    runsText = chain::describe(*cover);
+                    isProg = true;
+                }
+            }
+        }
+
         std::string templ;
-        if (completed && fromZero) templ = cfg::setting<std::string>("msg-beat");
+        if (completed && isProg) templ = cfg::setting<std::string>("msg-prog");
+        else if (completed && fromZero) templ = cfg::setting<std::string>("msg-beat");
         else if (fromZero) templ = cfg::setting<std::string>("msg-death");
         else templ = cfg::setting<std::string>("msg-run");
 
-        auto caption = cfg::fillTemplate(templ, player, level, endText, startText, endText);
+        auto caption = cfg::fillTemplate(templ, {
+            { "player", cfg::playerName() },
+            { "level", std::string(m_level->m_levelName) },
+            { "percent", endText },
+            { "start", startText },
+            { "end", endText },
+            { "count", std::to_string(counts.session) },
+            { "total", std::to_string(counts.total) },
+            { "attempts", std::to_string(m_level->m_attempts.value()) },
+            { "runs", runsText },
+            { "progcount", std::to_string(progCount) },
+        });
 
         if (completed) {
             s_pendingComplete = std::move(caption);
         }
         else {
-            telegram::sendScreenshot(std::move(caption));
+            notify::sendScreenshot(std::move(caption));
         }
     }
 };
@@ -149,7 +185,7 @@ class $modify(NotifierEndLevelLayer, EndLevelLayer) {
         this->runAction(CCSequence::create(
             CCDelayTime::create(1.f),
             CallFuncExt::create([caption = std::move(caption)]() mutable {
-                telegram::sendScreenshot(caption);
+                notify::sendScreenshot(caption);
             }),
             nullptr
         ));

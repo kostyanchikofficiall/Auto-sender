@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v2.0.0",
+	"version": "v2.1.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -49,39 +49,55 @@
 			"min": 0,
 			"max": 100
 		},
-		"telegram-title": {
+		"services-title": {
 			"type": "title",
-			"name": "Telegram",
-			"description": "The bot token is entered in the pause menu (Telegram button) and is always hidden."
+			"name": "Services",
+			"description": "Token and channel are entered in the pause menu (Notifier button) and the token is always hidden."
+		},
+		"telegram-enabled": {
+			"type": "bool",
+			"name": "Send to Telegram",
+			"default": true
+		},
+		"discord-enabled": {
+			"type": "bool",
+			"name": "Send to Discord",
+			"default": false
 		},
 		"chat-id": {
 			"type": "string",
-			"name": "Channel (@name or -100...)",
+			"name": "Telegram channel (@name or -100...)",
 			"default": "",
 			"filter": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-"
 		},
 		"messages-title": {
 			"type": "title",
 			"name": "Messages",
-			"description": "Placeholders: {player}, {percent}, {start}, {end}, {level}"
+			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {count} (this run, this session), {total} (this run, all time), {attempts}, {runs}, {progcount}"
 		},
 		"msg-death": {
 			"type": "string",
 			"name": "Death message",
-			"description": "Death from 0%. Placeholders: {player}, {percent}, {level}",
-			"default": "{player} died at {percent}% on {level}."
+			"description": "See Messages for placeholders",
+			"default": "{player} died at {percent}% on {level}. Attempts: {attempts}"
 		},
 		"msg-run": {
 			"type": "string",
 			"name": "Run message",
-			"description": "Start position, practice or noclip run. Placeholders: {player}, {start}, {end}, {level}",
-			"default": "{player} got a {start}-{end}% run on {level}."
+			"description": "See Messages for placeholders",
+			"default": "{player} got a run {start}-{end}% x{count} (total x{total}) on {level}. Attempts: {attempts}"
 		},
 		"msg-beat": {
 			"type": "string",
 			"name": "Level complete message",
-			"description": "Level beaten from 0%. Placeholders: {player}, {level}",
-			"default": "{player} beat {level}!"
+			"description": "See Messages for placeholders",
+			"default": "{player} beat {level}! Attempts: {attempts}"
+		},
+		"msg-prog": {
+			"type": "string",
+			"name": "Prog message",
+			"description": "Level beaten by combining several runs. Placeholders: {player}, {level}, {progcount}, {runs}, {attempts}",
+			"default": "{player} beat {level} in {progcount} runs: {runs}. Attempts: {attempts}"
 		},
 		"custom-nickname": {
 			"type": "bool",
@@ -94,6 +110,33 @@
 			"name": "Nickname",
 			"default": "",
 			"enable-if": "custom-nickname"
+		},
+		"prog-title": {
+			"type": "title",
+			"name": "Progs (beating a level in several runs)"
+		},
+		"history-min-length": {
+			"type": "int",
+			"name": "Minimum run length for progs (%)",
+			"description": "Shorter runs are not used to build a prog.",
+			"default": 5,
+			"min": 0,
+			"max": 100
+		},
+		"prog-min-runs": {
+			"type": "int",
+			"name": "Prog: minimum runs",
+			"default": 2,
+			"min": 2,
+			"max": 20
+		},
+		"prog-max-runs": {
+			"type": "int",
+			"name": "Prog: maximum runs",
+			"description": "Beating a level in more runs than this uses the normal message.",
+			"default": 5,
+			"min": 2,
+			"max": 20
 		},
 		"extra-title": {
 			"type": "title",

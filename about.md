@@ -1,6 +1,6 @@
 # Telegram Death Notifier
 
-Sends a screenshot to your **Telegram channel** when you die, get a good run or beat a level.
+Sends a screenshot to your **Telegram channel and/or Discord channel** when you die, get a good run or beat a level.
 
 ## Setup
 1. Create a bot with @BotFather and copy its token.
@@ -14,3 +14,6 @@ Sends a screenshot to your **Telegram channel** when you die, get a good run or 
 
 ## Placeholders
 {player}, {level}, {percent}, {start}, {end}
+
+## Progs and counters
+Every run is remembered per level. `{count}` is how many times the same run (same start and end %) happened this session, `{total}` how many times in total. If you beat a level by combining 2-5 runs, `{runs}` lists them (e.g. `0-34, 25-76, 50-100`).
