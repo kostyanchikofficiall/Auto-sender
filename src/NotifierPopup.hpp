@@ -8,9 +8,10 @@
 
 #include <array>
 
-// Pause-menu popup with three tabs:
+// Pause-menu popup with four tabs:
 //  - Runs: per-level settings (enabled, mode, thresholds per start position)
 //  - Telegram / Discord: bot token (hidden), channel, on/off, test message
+//  - Extra: nickname, what the messages show, prog limits
 class NotifierPopup : public geode::Popup {
 public:
     static NotifierPopup* create(PlayLayer* layer);
@@ -22,6 +23,7 @@ protected:
     void showTab(size_t tab);
     void buildRunsTab();
     void buildServiceTab(cfg::Service service);
+    void buildExtraTab();
     void buildRows();
     void updateModeVisibility();
     void markDirty();
@@ -42,11 +44,18 @@ protected:
     std::array<std::string, 2> m_token;
     std::array<std::string, 2> m_chat;
     std::array<bool, 2> m_on{};
+    std::string m_nickname;
+    bool m_showAttempts = true;
+    bool m_showSession = true;
+    bool m_showTotal = true;
+    bool m_showProgs = true;
+    int m_progMin = 2;
+    int m_progMax = 8;
     bool m_dirty = false;
     size_t m_page = 0;
 
-    std::array<cocos2d::CCNode*, 3> m_tabs{};
-    std::array<CCMenuItemSpriteExtra*, 3> m_tabButtons{};
+    std::array<cocos2d::CCNode*, 4> m_tabs{};
+    std::array<CCMenuItemSpriteExtra*, 4> m_tabButtons{};
     cocos2d::CCNode* m_runModeNode = nullptr;
     cocos2d::CCNode* m_startPosNode = nullptr;
     cocos2d::CCNode* m_rowsNode = nullptr;

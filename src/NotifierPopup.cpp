@@ -64,18 +64,25 @@ bool NotifierPopup::init(PlayLayer* layer) {
         m_chat[i] = cfg::chatID(service);
         m_on[i] = cfg::serviceEnabled(service);
     }
+    m_nickname = cfg::setting<std::string>("nickname");
+    m_showAttempts = cfg::setting<bool>("show-attempts");
+    m_showSession = cfg::setting<bool>("show-count-session");
+    m_showTotal = cfg::setting<bool>("show-count-total");
+    m_showProgs = cfg::setting<bool>("show-progs");
+    m_progMin = static_cast<int>(cfg::setting<int64_t>("prog-min-runs"));
+    m_progMax = static_cast<int>(cfg::setting<int64_t>("prog-max-runs"));
 
     this->setTitle("Notifier");
 
     // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[3] = { "Runs", "Telegram", "Discord" };
-    for (size_t i = 0; i < 3; i++) {
+    char const* names[4] = { "Runs", "Telegram", "Discord", "Extra" };
+    for (size_t i = 0; i < 4; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
             ButtonSprite::create(names[i], 70, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .5f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.f) * 90.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.5f) * 88.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
@@ -100,6 +107,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
     this->buildRunsTab();
     this->buildServiceTab(Service::Telegram);
     this->buildServiceTab(Service::Discord);
+    this->buildExtraTab();
 
     // open the service tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
@@ -405,6 +413,80 @@ void NotifierPopup::buildServiceTab(Service service) {
     }
 }
 
+void NotifierPopup::buildExtraTab() {
+    auto tab = m_tabs[3];
+    auto menu = this->addMenu(tab);
+    float left = 30.f;
+
+    this->addLabel(tab, "Nickname", { left, HEIGHT - 78.f }, .4f);
+    auto nick = TextInput::create(180.f, "empty = GD username");
+    nick->setMaxCharCount(32);
+    nick->setScale(.8f);
+    nick->setString(m_nickname);
+    nick->setPosition({ WIDTH - 100.f, HEIGHT - 78.f });
+    nick->setCallback([this](std::string const& text) {
+        if (m_nickname == text) return;
+        m_nickname = text;
+        this->markDirty();
+    });
+    tab->addChild(nick);
+
+    struct Toggle { char const* label; bool NotifierPopup::* value; };
+    Toggle toggles[] = {
+        { "Show attempts", &NotifierPopup::m_showAttempts },
+        { "Show run count: this session (x2)", &NotifierPopup::m_showSession },
+        { "Show run count: all time (total x19)", &NotifierPopup::m_showTotal },
+        { "Show progs (beaten in several runs)", &NotifierPopup::m_showProgs },
+    };
+    float y = HEIGHT - 108.f;
+    for (auto const& toggle : toggles) {
+        auto value = toggle.value;
+        auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [this, value](CCMenuItemToggler* t) {
+            this->*value = !t->isToggled();
+            this->markDirty();
+        });
+        button->toggle(this->*value);
+        button->setPosition({ left, y });
+        menu->addChild(button);
+        this->addLabel(tab, toggle.label, { left + 18.f, y }, .36f);
+        y -= 22.f;
+    }
+
+    this->addLabel(tab, "Prog: beaten in N runs, from / to", { left, y - 6.f }, .36f);
+    auto progMin = TextInput::create(40.f, "2");
+    progMin->setCommonFilter(CommonFilter::Uint);
+    progMin->setMaxCharCount(2);
+    progMin->setString(fmt::format("{}", m_progMin));
+    progMin->setScale(.75f);
+    progMin->setPosition({ WIDTH - 90.f, y - 6.f });
+    progMin->setCallback([this](std::string const& text) {
+        int value = utils::numFromString<int>(text).unwrapOr(0);
+        if (m_progMin == value) return;
+        m_progMin = value;
+        this->markDirty();
+    });
+    tab->addChild(progMin);
+
+    auto progMax = TextInput::create(40.f, "8");
+    progMax->setCommonFilter(CommonFilter::Uint);
+    progMax->setMaxCharCount(2);
+    progMax->setString(fmt::format("{}", m_progMax));
+    progMax->setScale(.75f);
+    progMax->setPosition({ WIDTH - 45.f, y - 6.f });
+    progMax->setCallback([this](std::string const& text) {
+        int value = utils::numFromString<int>(text).unwrapOr(0);
+        if (m_progMax == value) return;
+        m_progMax = value;
+        this->markDirty();
+    });
+    tab->addChild(progMax);
+
+    this->addLabel(
+        tab, "Allowed range 2-20. A level beaten in more runs gets the normal message.",
+        { left, y - 28.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
+    )->setColor({ 200, 200, 200 });
+}
+
 void NotifierPopup::markDirty() {
     m_dirty = true;
     this->setStatus("Unsaved changes - press Save", { 255, 200, 80 });
@@ -430,6 +512,18 @@ void NotifierPopup::save() {
         cfg::setChatID(service, m_chat[i]);
         cfg::setServiceEnabled(service, m_on[i]);
     }
+
+    // global message options
+    auto mod = Mod::get();
+    m_progMin = std::clamp(m_progMin, 2, 20);
+    m_progMax = std::clamp(m_progMax, m_progMin, 20);
+    mod->setSettingValue<std::string>("nickname", m_nickname);
+    mod->setSettingValue<bool>("show-attempts", m_showAttempts);
+    mod->setSettingValue<bool>("show-count-session", m_showSession);
+    mod->setSettingValue<bool>("show-count-total", m_showTotal);
+    mod->setSettingValue<bool>("show-progs", m_showProgs);
+    mod->setSettingValue<int64_t>("prog-min-runs", m_progMin);
+    mod->setSettingValue<int64_t>("prog-max-runs", m_progMax);
     m_dirty = false;
 }
 

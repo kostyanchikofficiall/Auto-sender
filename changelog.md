@@ -1,3 +1,7 @@
+# v2.3.0
+- New "Extra" tab in the mod window: nickname (empty = GD username), switches for attempts / run count (session, all time) / progs, and the minimum and maximum number of runs for a prog
+- The nickname switch was removed from the settings: just fill in the nickname or leave it empty
+
 # v2.2.0
 - Message settings were renamed, so the new default texts (with the run counters) apply instead of the old saved ones
 - New switches: run count for this session, run count for all time, attempts, progs

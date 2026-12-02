@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v2.2.0",
+	"version": "v2.3.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -123,17 +123,11 @@
 			"description": "When a level is beaten by combining several runs, list them (prog message).",
 			"default": true
 		},
-		"custom-nickname": {
-			"type": "bool",
-			"name": "Use custom nickname",
-			"description": "Use the nickname below instead of your GD username",
-			"default": false
-		},
 		"nickname": {
 			"type": "string",
 			"name": "Nickname",
-			"default": "",
-			"enable-if": "custom-nickname"
+			"description": "Empty = your Geometry Dash username. Also editable in the mod window (Extra tab).",
+			"default": ""
 		},
 		"prog-title": {
 			"type": "title",

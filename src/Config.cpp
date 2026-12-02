@@ -124,9 +124,11 @@ namespace cfg {
     }
 
     std::string playerName() {
-        if (setting<bool>("custom-nickname")) {
-            auto nick = setting<std::string>("nickname");
-            if (!nick.empty()) return nick;
+        auto nick = setting<std::string>("nickname");
+        // trim spaces: a nickname of only spaces counts as empty
+        auto first = nick.find_first_not_of(" \t");
+        if (first != std::string::npos) {
+            return nick.substr(first, nick.find_last_not_of(" \t") - first + 1);
         }
         std::string name = GameManager::get()->m_playerName;
         return name.empty() ? "Player" : name;
