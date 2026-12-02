@@ -1,81 +1,65 @@
 #pragma once
 
-// Pure logic for run history ("progs"). No Geode dependencies, so it can be unit-tested.
-
-#include <algorithm>
-#include <cstdio>
-#include <map>
-#include <optional>
+#include <Geode/Geode.hpp>
 #include <string>
-#include <utility>
 #include <vector>
 
-namespace chain {
-    struct Run {
-        int start = 0;
-        int end = 0;
+class GJGameLevel;
+class PlayLayer;
+
+namespace cfg {
+    std::string levelKey(GJGameLevel* level);
+
+    struct LevelConfig {
+        bool enabled = false;
+        bool runMode = false;
+        int minRun = 0;
+        std::vector<bool> rowOn;
+        std::vector<int> rowMin;
     };
 
-    // (start %, end %) -> how many times that run was recorded
-    using History = std::map<std::pair<int, int>, int>;
+    LevelConfig load(std::string const& key, size_t rows);
+    void save(std::string const& key, LevelConfig const& config);
 
-    // Format: "start-end:count;start-end:count;..."
-    inline History parse(std::string const& text) {
-        History history;
-        size_t pos = 0;
-        while (pos < text.size()) {
-            size_t next = text.find(';', pos);
-            if (next == std::string::npos) next = text.size();
-            auto part = text.substr(pos, next - pos);
-            pos = next + 1;
+    bool rowEnabled(std::string const& key, size_t row);
+    int rowMinimum(std::string const& key, size_t row);
 
-            int s = 0, e = 0, c = 0;
-            if (sscanf(part.c_str(), "%d-%d:%d", &s, &e, &c) == 3 && c > 0 && s >= 0 && e <= 100 && s < e) {
-                history[{ s, e }] += c;
-            }
-        }
-        return history;
-    }
+    // ---- Attempts (shared across copies of the same level) ----
+    int  savedAttempts(std::string const& key);
+    void setSavedAttempts(std::string const& key, int attempts);
 
-    inline std::string serialize(History const& history) {
-        std::string out;
-        for (auto const& [run, count] : history) {
-            out += std::to_string(run.first) + "-" + std::to_string(run.second) + ":" + std::to_string(count) + ";";
-        }
-        return out;
-    }
+    // ---- Playtime ----
+    void   resetTodayIfNewDay();
+    double sessionPlaytime();          // seconds since this game session started
+    double totalPlaytime();            // all time
+    double todayPlaytime();            // today
+    void   addPlaytime(double seconds); // call every frame while in a level
 
-    // Shortest chain of recorded runs that covers 0% up to at least `target`%
-    // (runs may overlap or touch). Runs reaching 100% are not used here: the run
-    // that completed the level is added by the caller. Runs shorter than `minLength`
-    // are ignored. Returns nullopt if there is no such chain. target 0 -> empty chain.
-    inline std::optional<std::vector<Run>> cover(History const& history, int minLength, int target) {
-        std::vector<Run> result;
-        int reached = 0;
-        while (reached < target) {
-            int bestEnd = reached;
-            Run best;
-            for (auto const& [run, count] : history) {
-                int s = run.first, e = run.second;
-                if (e >= 100 || e - s < minLength) continue;
-                if (s <= reached && e > bestEnd) {
-                    bestEnd = e;
-                    best = { s, e };
-                }
-            }
-            if (bestEnd <= reached) return std::nullopt;
-            result.push_back(best);
-            reached = bestEnd;
-        }
-        return result;
-    }
+    enum class Service { Telegram, Discord };
 
-    inline std::string describe(std::vector<Run> const& runs) {
-        std::string out;
-        for (size_t i = 0; i < runs.size(); i++) {
-            if (i) out += ", ";
-            out += std::to_string(runs[i].start) + "-" + std::to_string(runs[i].end);
-        }
-        return out;
+    std::string token(Service service);
+    void setToken(Service service, std::string const& token);
+    std::string chatID(Service service);
+    void setChatID(Service service, std::string const& id);
+    bool serviceEnabled(Service service);
+    void setServiceEnabled(Service service, bool enabled);
+    bool serviceReady(Service service);
+
+    std::string playerName();
+    std::string formatPercent(double value);
+    double displayedPercent(double value);
+
+    using Vars = std::vector<std::pair<std::string, std::string>>;
+    std::string fillTemplate(std::string text, Vars const& vars);
+
+    template <class T>
+    T setting(std::string_view key) {
+        return geode::Mod::get()->getSettingValue<T>(key);
     }
 }
+
+struct StartPosInfo {
+    std::vector<double> percents;
+    size_t activeRow = 0;
+};
+StartPosInfo collectStartPositions(PlayLayer* layer);

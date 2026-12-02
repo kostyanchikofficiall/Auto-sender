@@ -7,6 +7,8 @@
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 
+#include <algorithm>
+
 using namespace geode::prelude;
 using cfg::Service;
 
@@ -14,6 +16,7 @@ namespace {
     constexpr float WIDTH = 380.f;
     constexpr float HEIGHT = 290.f;
     constexpr size_t ROWS_PER_PAGE = 4;
+    constexpr size_t HIST_MAX_VISIBLE = 5;
     constexpr char const* TOKEN_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
     constexpr char const* TELEGRAM_CHAT_FILTER =
@@ -52,7 +55,6 @@ NotifierPopup* NotifierPopup::create(PlayLayer* layer) {
 }
 
 bool NotifierPopup::init(PlayLayer* layer) {
-    // GJ_square02 is the gray panel (the default GJ_square01 is brown)
     if (!Popup::init(WIDTH, HEIGHT, "GJ_square02.png")) return false;
 
     m_key = cfg::levelKey(layer->m_level);
@@ -74,19 +76,17 @@ bool NotifierPopup::init(PlayLayer* layer) {
 
     this->setTitle("Notifier");
 
-    // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[4] = { "Runs", "Telegram", "Discord", "Extra" };
-    for (size_t i = 0; i < 4; i++) {
+    char const* names[5] = { "Runs", "Telegram", "Discord", "Extra", "History" };
+    for (size_t i = 0; i < 5; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
             ButtonSprite::create(names[i], 70, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .5f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.5f) * 88.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.f) * 70.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
-    // save button + status line
     auto saveBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Save", "goldFont.fnt", "GJ_button_01.png", .7f),
         [this](auto) {
@@ -108,8 +108,8 @@ bool NotifierPopup::init(PlayLayer* layer) {
     this->buildServiceTab(Service::Telegram);
     this->buildServiceTab(Service::Discord);
     this->buildExtraTab();
+    this->buildHistoryTab();
 
-    // open the service tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
     size_t first = anyReady ? 0 : 1;
     this->showTab(first);
@@ -140,10 +140,13 @@ void NotifierPopup::showTab(size_t tab) {
     for (size_t i = 0; i < m_tabs.size(); i++) {
         bool active = i == tab;
         m_tabs[i]->setVisible(active);
-        // hidden text inputs and buttons must not receive touches
         m_tabs[i]->setPositionX(active ? 0.f : 10000.f);
         static_cast<ButtonSprite*>(m_tabButtons[i]->getNormalImage())
             ->updateBGImage(active ? "GJ_button_01.png" : "GJ_button_04.png");
+    }
+    if (tab == 4) {
+        this->updatePlaytimeLabel();
+        this->updateAttemptsLabel();
     }
 }
 
@@ -153,7 +156,6 @@ void NotifierPopup::buildRunsTab() {
     float left = 30.f;
 
     auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
-        // the callback fires before the toggler flips
         m_config.enabled = !t->isToggled();
         this->markDirty();
     });
@@ -176,7 +178,6 @@ void NotifierPopup::buildRunsTab() {
         { 0.f, .5f }, "chatFont.fnt"
     )->setColor({ 200, 200, 200 });
 
-    // reset run history of this level
     m_resetButton = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Reset runs", "bigFont.fnt", "GJ_button_06.png", .5f),
         [this](auto) {
@@ -194,7 +195,6 @@ void NotifierPopup::buildRunsTab() {
     m_resetButton->setPosition({ WIDTH / 2 - 70.f, 22.f });
     menu->addChild(m_resetButton);
 
-    // --- minimum run progress mode ---
     m_runModeNode = CCNode::create();
     tab->addChild(m_runModeNode);
 
@@ -216,7 +216,6 @@ void NotifierPopup::buildRunsTab() {
         { left, HEIGHT - 187.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
     );
 
-    // --- start positions mode ---
     m_startPosNode = CCNode::create();
     tab->addChild(m_startPosNode);
 
@@ -231,7 +230,6 @@ void NotifierPopup::buildRunsTab() {
 
     size_t rows = m_startPos.percents.size() + 1;
     if (rows > ROWS_PER_PAGE) {
-        // page controls sit in their own strip below the rows
         m_pageMenu = this->addMenu(m_startPosNode);
         auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
         prevSpr->setScale(.4f);
@@ -258,7 +256,6 @@ void NotifierPopup::buildRunsTab() {
         m_pageMenu->addChild(next);
 
         m_pageLabel = this->addLabel(m_startPosNode, "", { WIDTH / 2, 66.f }, .4f, { .5f, .5f });
-        // start on the page with the active start position
         m_page = m_startPos.activeRow / ROWS_PER_PAGE;
     }
 
@@ -289,7 +286,7 @@ void NotifierPopup::buildRows() {
             : fmt::format("SP {} ({}%)", row, cfg::formatPercent(m_startPos.percents[row - 1]));
         auto label = this->addLabel(m_rowsNode, name, { 30.f, y }, .35f);
         if (row == m_startPos.activeRow) {
-            label->setColor({ 120, 255, 120 }); // the start position you are playing from
+            label->setColor({ 120, 255, 120 });
         }
 
         auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [this, row](CCMenuItemToggler* t) {
@@ -318,7 +315,6 @@ void NotifierPopup::buildRows() {
 void NotifierPopup::updateModeVisibility() {
     m_runModeNode->setVisible(m_config.runMode);
     m_startPosNode->setVisible(!m_config.runMode);
-    // keep hidden inputs out of reach
     m_runModeNode->setPositionX(m_config.runMode ? 0.f : 10000.f);
     m_startPosNode->setPositionX(m_config.runMode ? 10000.f : 0.f);
 }
@@ -487,6 +483,169 @@ void NotifierPopup::buildExtraTab() {
     )->setColor({ 200, 200, 200 });
 }
 
+// ---------------- History tab ----------------
+
+void NotifierPopup::buildHistoryTab() {
+    auto tab = m_tabs[4];
+    auto menu = this->addMenu(tab);
+    float left = 30.f;
+
+    m_playtimeLabel = this->addLabel(tab, "", { left, HEIGHT - 76.f }, .4f, { 0.f, .5f });
+    this->updatePlaytimeLabel();
+
+    m_attemptsLabel = this->addLabel(tab, "", { left, HEIGHT - 94.f }, .4f, { 0.f, .5f });
+    this->updateAttemptsLabel();
+
+    auto resetAttempts = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Reset attempts", "bigFont.fnt", "GJ_button_06.png", .4f),
+        [this](auto) {
+            createQuickPopup(
+                "Reset attempts",
+                "Forget the saved attempts count for this level?",
+                "Cancel", "Reset",
+                [self = Ref(this)](FLAlertLayer*, bool ok) {
+                    if (!ok) return;
+                    cfg::setSavedAttempts(self->m_key, 0);
+                    self->updateAttemptsLabel();
+                    self->setStatus("Attempts reset", { 120, 255, 120 });
+                }
+            );
+        }
+    );
+    resetAttempts->setPosition({ WIDTH - 70.f, HEIGHT - 94.f });
+    menu->addChild(resetAttempts);
+
+    // Add run row
+    this->addLabel(tab, "Start", { left, HEIGHT - 122.f }, .35f);
+    m_histStartInput = TextInput::create(50.f, "0");
+    m_histStartInput->setCommonFilter(CommonFilter::Uint);
+    m_histStartInput->setMaxCharCount(3);
+    m_histStartInput->setScale(.75f);
+    m_histStartInput->setString("0");
+    m_histStartInput->setPosition({ left + 60.f, HEIGHT - 122.f });
+    tab->addChild(m_histStartInput);
+
+    this->addLabel(tab, "End", { left + 100.f, HEIGHT - 122.f }, .35f);
+    m_histEndInput = TextInput::create(50.f, "100");
+    m_histEndInput->setCommonFilter(CommonFilter::Uint);
+    m_histEndInput->setMaxCharCount(3);
+    m_histEndInput->setScale(.75f);
+    m_histEndInput->setString("100");
+    m_histEndInput->setPosition({ left + 140.f, HEIGHT - 122.f });
+    tab->addChild(m_histEndInput);
+
+    this->addLabel(tab, "x", { left + 178.f, HEIGHT - 122.f }, .35f);
+    m_histCountInput = TextInput::create(40.f, "1");
+    m_histCountInput->setCommonFilter(CommonFilter::Uint);
+    m_histCountInput->setMaxCharCount(3);
+    m_histCountInput->setScale(.75f);
+    m_histCountInput->setString("1");
+    m_histCountInput->setPosition({ left + 205.f, HEIGHT - 122.f });
+    tab->addChild(m_histCountInput);
+
+    auto addBtn = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Add", "bigFont.fnt", "GJ_button_01.png", .5f),
+        [this](auto) { this->promptAddRun(); }
+    );
+    addBtn->setPosition({ WIDTH - 50.f, HEIGHT - 122.f });
+    menu->addChild(addBtn);
+
+    m_historyListNode = CCNode::create();
+    tab->addChild(m_historyListNode);
+
+    this->rebuildHistoryList();
+}
+
+void NotifierPopup::updatePlaytimeLabel() {
+    if (!m_playtimeLabel) return;
+    double session = cfg::sessionPlaytime();
+    double today   = cfg::todayPlaytime();
+    double total   = cfg::totalPlaytime();
+    m_playtimeLabel->setString(
+        fmt::format(
+            "Session {:.1f}h   Today {:.1f}h   Total {:.1f}h",
+            session / 3600.0, today / 3600.0, total / 3600.0
+        ).c_str()
+    );
+}
+
+void NotifierPopup::updateAttemptsLabel() {
+    if (!m_attemptsLabel) return;
+    int saved = cfg::savedAttempts(m_key);
+    m_attemptsLabel->setString(fmt::format("Saved attempts: {}", saved).c_str());
+}
+
+void NotifierPopup::rebuildHistoryList() {
+    if (!m_historyListNode) return;
+    m_historyListNode->removeAllChildren();
+    auto menu = this->addMenu(m_historyListNode);
+
+    auto entries = history::list(m_key);
+    std::sort(entries.begin(), entries.end(), [](auto const& a, auto const& b) {
+        if (a.first.start != b.first.start) return a.first.start < b.first.start;
+        return a.first.end < b.first.end;
+    });
+
+    float y = HEIGHT - 152.f;
+    size_t shown = 0;
+    for (auto const& [run, count] : entries) {
+        if (shown >= HIST_MAX_VISIBLE) break;
+        auto text = fmt::format("{}-{}  x{}", run.start, run.end, count);
+        this->addLabel(m_historyListNode, text, { 30.f, y }, .35f, { 0.f, .5f });
+
+        auto delBtn = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("X", "bigFont.fnt", "GJ_button_06.png", .4f),
+            [this, run = run](auto) { this->promptRemoveRun(run); }
+        );
+        delBtn->setPosition({ WIDTH - 40.f, y });
+        menu->addChild(delBtn);
+
+        y -= 20.f;
+        shown++;
+    }
+
+    if (entries.empty()) {
+        this->addLabel(
+            m_historyListNode, "No runs recorded yet.",
+            { 30.f, HEIGHT - 152.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
+        )->setColor({ 200, 200, 200 });
+    } else if (entries.size() > HIST_MAX_VISIBLE) {
+        this->addLabel(
+            m_historyListNode, fmt::format("... and {} more", entries.size() - HIST_MAX_VISIBLE),
+            { 30.f, y }, .5f, { 0.f, .5f }, "chatFont.fnt"
+        )->setColor({ 200, 200, 200 });
+    }
+}
+
+void NotifierPopup::promptAddRun() {
+    int start = parsePercent(m_histStartInput->getString());
+    int end   = parsePercent(m_histEndInput->getString());
+    int count = std::max(1, utils::numFromString<int>(m_histCountInput->getString()).unwrapOr(1));
+    if (end <= start) {
+        this->setStatus("End must be > Start", { 255, 110, 110 });
+        return;
+    }
+    history::addRun(m_key, start, end, count);
+    this->rebuildHistoryList();
+    this->setStatus(fmt::format("Added {}-{} x{}", start, end, count), { 120, 255, 120 });
+}
+
+void NotifierPopup::promptRemoveRun(chain::Run run) {
+    createQuickPopup(
+        "Delete run",
+        fmt::format("Remove all records of {}-{}?", run.start, run.end),
+        "Cancel", "Delete",
+        [this, run](FLAlertLayer*, bool ok) {
+            if (!ok) return;
+            history::removeRun(m_key, run.start, run.end);
+            this->rebuildHistoryList();
+            this->setStatus("Run removed", { 120, 255, 120 });
+        }
+    );
+}
+
+// ---------------- Common ----------------
+
 void NotifierPopup::markDirty() {
     m_dirty = true;
     this->setStatus("Unsaved changes - press Save", { 255, 200, 80 });
@@ -496,7 +655,6 @@ void NotifierPopup::setStatus(std::string const& text, ccColor3B color) {
     if (!m_status) return;
     m_status->setString(text.c_str());
     m_status->setColor(color);
-    // keep long error messages inside the popup
     float maxWidth = WIDTH - 40.f;
     m_status->setScale(.3f);
     if (m_status->getScaledContentSize().width > maxWidth) {
@@ -513,7 +671,6 @@ void NotifierPopup::save() {
         cfg::setServiceEnabled(service, m_on[i]);
     }
 
-    // global message options
     auto mod = Mod::get();
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
