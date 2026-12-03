@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v2.3.0",
+	"version": "v3.0.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -73,31 +73,31 @@
 		"messages-title": {
 			"type": "title",
 			"name": "Messages",
-			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {counts} (\" x2 (total x19)\" - see the show-count settings), {count} (this session), {total} (all time), {attempts}, {attemptsText} (\" Attempts: N\" or empty), {runs}, {progcount}"
+			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {counts} (\" x2 (total x19)\" - see the show-count settings), {count} (this session), {total} (all time), {runs}, {progcount}. Stats: {statsText} (a new line with attempts / playtime, or empty), {stats} (the same without the new line), {attempts} (real + old), {attemptsReal}, {attemptsToday}, {attemptsText} (\" Attempts: N\" or empty), {playtime}, {playtimeToday}, {sessionTime}"
 		},
-		"message-death": {
+		"msg-death": {
 			"type": "string",
 			"name": "Death message",
 			"description": "See Messages for placeholders",
-			"default": "{player} died at {percent}% on {level}.{attemptsText}"
+			"default": "{player} died at {percent}% on {level}.{statsText}"
 		},
-		"message-run": {
+		"msg-run": {
 			"type": "string",
 			"name": "Run message",
 			"description": "See Messages for placeholders",
-			"default": "{player} got a run {start}-{end}%{counts} on {level}.{attemptsText}"
+			"default": "{player} got a run {start}-{end}%{counts} on {level}.{statsText}"
 		},
-		"message-beat": {
+		"msg-beat": {
 			"type": "string",
 			"name": "Level complete message",
 			"description": "See Messages for placeholders",
-			"default": "{player} beat {level}!{attemptsText}"
+			"default": "{player} beat {level}!{statsText}"
 		},
-		"message-prog": {
+		"msg-prog": {
 			"type": "string",
 			"name": "Prog message",
 			"description": "Level beaten by combining several runs. See Messages for placeholders",
-			"default": "{player} beat {level} in {progcount} runs: {runs}.{attemptsText}"
+			"default": "{player} beat {level} in {progcount} runs: {runs}.{statsText}"
 		},
 		"show-count-session": {
 			"type": "bool",
@@ -114,8 +114,32 @@
 		"show-attempts": {
 			"type": "bool",
 			"name": "Show attempts",
-			"description": "Adds \"Attempts: N\" to messages. Used by {attemptsText}.",
+			"description": "Adds attempts (real + old attempts from the Stats tab, plus \"+N today\") to {statsText} and {attemptsText}.",
 			"default": true
+		},
+		"show-playtime": {
+			"type": "bool",
+			"name": "Show playtime",
+			"description": "Adds the time you spent in this level (and \"+ today\") to {statsText}. Time in the pause menu and on the end screen is not counted.",
+			"default": true
+		},
+		"show-today": {
+			"type": "bool",
+			"name": "Show \"today\" values",
+			"description": "Adds \"(+391 today)\" to attempts and playtime. A new day starts at local midnight.",
+			"default": true
+		},
+		"show-session-time": {
+			"type": "bool",
+			"name": "Show session time",
+			"description": "Adds \"session: 1h 20m\" to {statsText}. Also available as {sessionTime}.",
+			"default": false
+		},
+		"session-per-level": {
+			"type": "bool",
+			"name": "Session starts when entering the level",
+			"description": "Off: session time counts from the game launch. On: from the moment you entered the current level.",
+			"default": false
 		},
 		"show-progs": {
 			"type": "bool",

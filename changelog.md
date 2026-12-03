@@ -1,3 +1,12 @@
+# v3.0.0
+- Attempts: enter the attempts from an old copy of the level (Stats tab), they are added to the new ones. Messages show the sum, e.g. "Attempts: 29018 (+391 today)"
+- Playtime per level (only while you play: pause menu and end screen are not counted), "+ today" at local midnight, optional starting playtime from an old copy (hours / minutes)
+- Session time: from the game launch or from entering the level (switch in the Stats tab), optional in the message
+- New tabs: **Stats** and **Progs**. Progs is an editor of the recorded runs of the current level: add, change start / end / count, delete
+- Messages now have a second line with the stats. New placeholders: {statsText}, {stats}, {attemptsReal}, {attemptsToday}, {playtime}, {playtimeToday}, {sessionTime}
+- Message settings were renamed (msg-death, msg-run, msg-beat, msg-prog), so the new default texts apply. Re-enter your custom texts if you had any
+- Tracked time is also written to disk every 30 seconds, so a crash does not lose it
+
 # v2.3.0
 - New "Extra" tab in the mod window: nickname (empty = GD username), switches for attempts / run count (session, all time) / progs, and the minimum and maximum number of runs for a prog
 - The nickname switch was removed from the settings: just fill in the nickname or leave it empty

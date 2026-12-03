@@ -6,13 +6,12 @@
 #include <Geode/binding/StartPosObject.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <ctime>
 
 using namespace geode::prelude;
 
 namespace {
+    // FNV-1a: stable across runs and platforms (std::hash is not guaranteed to be).
     uint64_t fnv1a(std::string_view text) {
         uint64_t hash = 1469598103934665603ull;
         for (unsigned char c : text) {
@@ -46,34 +45,6 @@ namespace {
         if (!cfg::setting<bool>("show-decimals")) return 0;
         return static_cast<int>(std::clamp<int64_t>(cfg::setting<int64_t>("decimal-places"), 1, 4));
     }
-
-    std::string todayString() {
-        auto now = std::chrono::system_clock::now();
-        std::time_t t = std::chrono::system_clock::to_time_t(now);
-        std::tm tm{};
-#ifdef _WIN32
-        localtime_s(&tm, &t);
-#else
-        localtime_r(&t, &tm);
-#endif
-        return fmt::format("{:04d}-{:02d}-{:02d}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-    }
-
-    constexpr char const* KEY_TOTAL_PLAYTIME = "playtime-total";
-    constexpr char const* KEY_TODAY_PLAYTIME = "playtime-today";
-    constexpr char const* KEY_TODAY_DATE     = "playtime-today-date";
-
-    double s_sessionStart = 0.0;
-
-    double steadyNow() {
-        return std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()
-        ).count();
-    }
-
-    void ensureSession() {
-        if (s_sessionStart == 0.0) s_sessionStart = steadyNow();
-    }
 }
 
 namespace cfg {
@@ -81,6 +52,7 @@ namespace cfg {
         if (!level) return "unknown";
         int id = level->m_levelID.value();
         if (id > 0) return fmt::format("{}", id);
+        // local / editor levels have no ID
         return fmt::format("local{:x}", fnv1a(std::string(level->m_levelName)));
     }
 
@@ -121,49 +93,6 @@ namespace cfg {
         );
     }
 
-    // ---- Attempts ----
-    int savedAttempts(std::string const& key) {
-        return savedOr<int>(lvl(key, "attempts"), 0);
-    }
-
-    void setSavedAttempts(std::string const& key, int attempts) {
-        Mod::get()->setSavedValue<int>(lvl(key, "attempts"), std::max(0, attempts));
-    }
-
-    // ---- Playtime ----
-    void resetTodayIfNewDay() {
-        auto mod = Mod::get();
-        std::string today = todayString();
-        std::string stored = mod->getSavedValue<std::string>(KEY_TODAY_DATE, "");
-        if (stored != today) {
-            mod->setSavedValue<std::string>(KEY_TODAY_DATE, today);
-            mod->setSavedValue<double>(KEY_TODAY_PLAYTIME, 0.0);
-        }
-    }
-
-    double sessionPlaytime() {
-        ensureSession();
-        return steadyNow() - s_sessionStart;
-    }
-
-    double totalPlaytime() {
-        return Mod::get()->getSavedValue<double>(KEY_TOTAL_PLAYTIME, 0.0);
-    }
-
-    double todayPlaytime() {
-        return Mod::get()->getSavedValue<double>(KEY_TODAY_PLAYTIME, 0.0);
-    }
-
-    void addPlaytime(double seconds) {
-        if (seconds <= 0.0) return;
-        ensureSession();
-        resetTodayIfNewDay();
-        auto mod = Mod::get();
-        mod->setSavedValue<double>(KEY_TOTAL_PLAYTIME, totalPlaytime() + seconds);
-        mod->setSavedValue<double>(KEY_TODAY_PLAYTIME, todayPlaytime() + seconds);
-    }
-
-    // ---- Services ----
     std::string token(Service service) {
         return savedOr<std::string>(service == Service::Telegram ? "bot-token" : "discord-token", "");
     }
@@ -196,6 +125,7 @@ namespace cfg {
 
     std::string playerName() {
         auto nick = setting<std::string>("nickname");
+        // trim spaces: a nickname of only spaces counts as empty
         auto first = nick.find_first_not_of(" \t");
         if (first != std::string::npos) {
             return nick.substr(first, nick.find_last_not_of(" \t") - first + 1);

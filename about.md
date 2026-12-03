@@ -17,3 +17,6 @@ Sends a screenshot to your **Telegram channel and/or Discord channel** when you 
 
 ## Progs and counters
 Every run is remembered per level. `{count}` is how many times the same run (same start and end %) happened this session, `{total}` how many times in total. If you beat a level by combining 2-5 runs, `{runs}` lists them (e.g. `0-34, 25-76, 50-100`).
+
+## Attempts and playtime (v3)
+Per level: attempts from an old copy of the level are added to the new ones, playtime and "+ today" are tracked, session time is optional. Placeholders: {statsText}, {attempts}, {attemptsToday}, {playtime}, {playtimeToday}, {sessionTime}. The **Progs** tab edits the recorded runs of the current level.

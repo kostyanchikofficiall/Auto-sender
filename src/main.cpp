@@ -2,6 +2,7 @@
 #include "History.hpp"
 #include "NotifierPopup.hpp"
 #include "Notify.hpp"
+#include "Stats.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EndLevelLayer.hpp>
@@ -9,81 +10,70 @@
 #include <Geode/modify/PlayLayer.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 using namespace geode::prelude;
 
 namespace {
+    // Caption for a completed level; the screenshot is taken once the end screen is shown.
     std::optional<std::string> s_pendingComplete;
 
-    double steadyNow() {
-        return std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()
-        ).count();
+    // The pause menu is a child of the scene (or of the PlayLayer itself).
+    bool pauseVisible(PlayLayer* layer) {
+        if (layer->getChildByType<PauseLayer>(0)) return true;
+        auto scene = CCDirector::get()->getRunningScene();
+        return scene && scene->getChildByType<PauseLayer>(0);
     }
 }
 
 class $modify(NotifierPlayLayer, PlayLayer) {
     struct Fields {
-        float runStart = 0.f;
-        bool deathHandled = false;
-        bool inCollision = false;
+        float runStart = 0.f;          // percent where the current run started
+        bool deathHandled = false;     // one report per attempt (dual mode calls destroyPlayer twice)
+        bool inCollision = false;      // noclip: currently inside a hazard
         unsigned int lastHitFrame = 0;
-        std::string levelKey;   // cached, avoids fmt::format every frame
-        double lastTick = 0.0;  // for playtime accumulation
+        bool statsEntered = false;     // playtime / attempts tracking started for this level
+        std::string statsKey;
     };
 
     static void onModify(auto& self) {
+        // Run before noclip mods: they skip the original destroyPlayer,
+        // so hooks with a later priority would never see the collision.
         if (self.setHookPriority("PlayLayer::destroyPlayer", Priority::First).isErr()) {
             log::warn("Failed to set destroyPlayer hook priority");
         }
     }
 
     void resetLevel() {
-        PlayLayer::resetLevel();
         auto fields = m_fields.self();
+        // first attempt in this level: start tracking before the attempt counter changes
+        if (!fields->statsEntered && m_level) {
+            fields->statsEntered = true;
+            fields->statsKey = cfg::levelKey(m_level);
+            stats::enter(fields->statsKey, m_level->m_attempts.value());
+        }
+
+        PlayLayer::resetLevel();
+        // In practice mode this is the checkpoint position after a respawn.
         fields->runStart = this->getCurrentPercent();
         fields->deathHandled = false;
         fields->inCollision = false;
         s_pendingComplete.reset();
-
-        if (m_level) {
-            fields->levelKey = cfg::levelKey(m_level);
-            cfg::resetTodayIfNewDay();
-        }
-        fields->lastTick = steadyNow();
     }
 
     void update(float dt) {
         PlayLayer::update(dt);
         auto fields = m_fields.self();
+        if (!fields->statsEntered) return;
+        // playtime counts only while you are actually playing: not in the pause menu,
+        // not on the end screen
+        bool counting = !m_hasCompletedLevel && !pauseVisible(this);
+        stats::tick(fields->statsKey, counting);
+    }
 
-        // ---- Playtime ----
-        double now = steadyNow();
-        if (fields->lastTick > 0.0) {
-            double delta = now - fields->lastTick;
-            // Ignore huge spikes (alt-tab, hang) - cap per frame at 0.5s
-            if (delta > 0.0 && delta < 0.5) {
-                cfg::addPlaytime(delta);
-            }
-        }
-        fields->lastTick = now;
-
-        // ---- Attempts: keep in sync with the saved max for this level key ----
-        if (m_level) {
-            if (fields->levelKey.empty()) {
-                fields->levelKey = cfg::levelKey(m_level);
-            }
-            int cur = m_level->m_attempts.value();
-            int saved = cfg::savedAttempts(fields->levelKey);
-            if (cur > saved) {
-                cfg::setSavedAttempts(fields->levelKey, cur);
-            }
-            else if (saved > cur) {
-                m_level->m_attempts = saved;
-            }
-        }
+    void onQuit() {
+        stats::flush();
+        PlayLayer::onQuit();
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -100,15 +90,12 @@ class $modify(NotifierPlayLayer, PlayLayer) {
 
         if (player->m_isDead) {
             fields->deathHandled = true;
-            // Persist attempts right away so a crash on the next frame can't lose them.
-            if (!fields->levelKey.empty() && m_level) {
-                cfg::setSavedAttempts(fields->levelKey, m_level->m_attempts.value());
-            }
             this->reportRun(fields->runStart, percent, best, false);
             return;
         }
 
-        // Player survived: a noclip mod is active. Each new collision ends a run.
+        // The player survived: a noclip mod is active. Each new collision ends a run.
+        // Consecutive frames inside the same hazard count as one collision.
         auto frame = CCDirector::get()->getTotalFrames();
         bool newCollision = !fields->inCollision || frame - fields->lastHitFrame > 2;
         fields->inCollision = true;
@@ -128,10 +115,6 @@ class $modify(NotifierPlayLayer, PlayLayer) {
 
         PlayLayer::levelComplete();
 
-        if (m_level && !fields->levelKey.empty()) {
-            cfg::setSavedAttempts(fields->levelKey, m_level->m_attempts.value());
-        }
-
         if (track) this->reportRun(start, 100.f, best, true);
     }
 
@@ -141,10 +124,13 @@ class $modify(NotifierPlayLayer, PlayLayer) {
 
         bool practice = m_isPracticeMode;
         double start = rawStart;
+        // playing from a start position: the run starts there even if the
+        // position wasn't known yet when the attempt began
         if (!practice && startPos.activeRow > 0) {
             start = std::max(start, startPos.percents[startPos.activeRow - 1]);
         }
 
+        // Every run is remembered (even for disabled levels), so counters and progs are complete.
         int startInt = static_cast<int>(std::floor(std::clamp<double>(start, 0.0, 100.0)));
         int endInt = completed ? 100 : static_cast<int>(std::floor(std::clamp<double>(rawEnd, 0.0, 100.0)));
         auto counts = history::record(key, startInt, endInt);
@@ -172,6 +158,8 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         auto startText = cfg::formatPercent(shownStart);
         auto endText = completed ? std::string("100") : cfg::formatPercent(shownEnd);
 
+        // A prog: the level was beaten by combining several runs, e.g. 0-34, 25-76, 50-100.
+        // The completing run is the last one; the earlier ones come from the run history.
         std::string runsText = fmt::format("{}-{}", startInt, endInt);
         int progCount = 1;
         bool isProg = false;
@@ -190,10 +178,10 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         }
 
         std::string templ;
-        if (completed && isProg) templ = cfg::setting<std::string>("message-prog");
-        else if (completed && fromZero) templ = cfg::setting<std::string>("message-beat");
-        else if (fromZero) templ = cfg::setting<std::string>("message-death");
-        else templ = cfg::setting<std::string>("message-run");
+        if (completed && isProg) templ = cfg::setting<std::string>("msg-prog");
+        else if (completed && fromZero) templ = cfg::setting<std::string>("msg-beat");
+        else if (fromZero) templ = cfg::setting<std::string>("msg-death");
+        else templ = cfg::setting<std::string>("msg-run");
 
         bool showSession = cfg::setting<bool>("show-count-session");
         bool showTotal = cfg::setting<bool>("show-count-total");
@@ -203,16 +191,14 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         else if (showTotal) countsText = fmt::format(" (total x{})", counts.total);
 
         int attempts = m_level->m_attempts.value();
-        std::string attemptsText = cfg::setting<bool>("show-attempts")
-            ? fmt::format(" Attempts: {}", attempts) : std::string();
+        auto snap = stats::snapshot(key, attempts);
 
-        // Playtime vars (opt-in via message templates, e.g. "{playtime} {todayPlaytime}")
-        double session = cfg::sessionPlaytime();
-        double today   = cfg::todayPlaytime();
-        double total   = cfg::totalPlaytime();
-        std::string playtimeText       = fmt::format("{:.1f}h", total / 3600.0);
-        std::string todayPlaytimeText  = fmt::format("+{:.1f}h today", today / 3600.0);
-        std::string sessionPlaytimeText = fmt::format("{:.1f}h", session / 3600.0);
+        // old-style placeholder, now includes the manual bonus
+        std::string attemptsText = cfg::setting<bool>("show-attempts")
+            ? fmt::format(" Attempts: {}", snap.attemptsTotal) : std::string();
+        // "Attempts: 9182 (+391 today), playtime: 29h 05m (+3h 39m today)"
+        std::string statsLine = stats::line(snap);
+        std::string statsText = statsLine.empty() ? std::string() : "\n" + statsLine;
 
         auto caption = cfg::fillTemplate(templ, {
             { "player", cfg::playerName() },
@@ -222,14 +208,18 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             { "end", endText },
             { "count", std::to_string(counts.session) },
             { "total", std::to_string(counts.total) },
-            { "attempts", std::to_string(attempts) },
+            { "attempts", std::to_string(snap.attemptsTotal) },
+            { "attemptsReal", std::to_string(snap.attemptsReal) },
+            { "attemptsToday", std::to_string(snap.attemptsToday) },
             { "attemptsText", attemptsText },
+            { "playtime", stats::duration(snap.playtime) },
+            { "playtimeToday", stats::duration(snap.playtimeToday) },
+            { "sessionTime", stats::duration(snap.session) },
+            { "stats", statsLine },
+            { "statsText", statsText },
             { "counts", countsText },
             { "runs", runsText },
             { "progcount", std::to_string(progCount) },
-            { "playtime", playtimeText },
-            { "todayPlaytime", todayPlaytimeText },
-            { "sessionPlaytime", sessionPlaytimeText },
         });
 
         if (completed) {
@@ -249,6 +239,7 @@ class $modify(NotifierEndLevelLayer, EndLevelLayer) {
         auto caption = std::move(*s_pendingComplete);
         s_pendingComplete.reset();
 
+        // wait for the drop-down animation to finish
         this->runAction(CCSequence::create(
             CCDelayTime::create(1.f),
             CallFuncExt::create([caption = std::move(caption)]() mutable {
@@ -278,6 +269,7 @@ class $modify(NotifierPauseLayer, PauseLayer) {
         });
         button->setID("telegram-button"_spr);
 
+        // "right-button-menu" exists when the Node IDs mod is installed
         if (auto menu = this->getChildByID("right-button-menu")) {
             menu->addChild(button);
             menu->updateLayout();

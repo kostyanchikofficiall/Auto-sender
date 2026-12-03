@@ -2,12 +2,10 @@
 
 #include <Geode/Geode.hpp>
 
-#include <algorithm>
-#include <map>
-
 using namespace geode::prelude;
 
 namespace {
+    // Session counters live in memory only: they reset when the game restarts.
     std::map<std::string, chain::History> s_session;
 
     std::string storageKey(std::string const& levelKey) {
@@ -20,10 +18,6 @@ namespace {
         if (!mod->hasSavedValue(key)) return {};
         return chain::parse(mod->getSavedValue<std::string>(key));
     }
-
-    void store(std::string const& levelKey, chain::History const& h) {
-        Mod::get()->setSavedValue<std::string>(storageKey(levelKey), chain::serialize(h));
-    }
 }
 
 namespace history {
@@ -34,7 +28,7 @@ namespace history {
 
         auto all = load(levelKey);
         int total = ++all[{ start, end }];
-        store(levelKey, all);
+        Mod::get()->setSavedValue<std::string>(storageKey(levelKey), chain::serialize(all));
 
         int session = ++s_session[levelKey][{ start, end }];
         return { session, total };
@@ -44,34 +38,38 @@ namespace history {
         return chain::cover(load(levelKey), minLength, target);
     }
 
-    void reset(std::string const& levelKey) {
-        Mod::get()->setSavedValue<std::string>(storageKey(levelKey), "");
-        s_session.erase(levelKey);
-    }
-
-    std::vector<std::pair<chain::Run, int>> list(std::string const& levelKey) {
-        auto h = load(levelKey);
-        std::vector<std::pair<chain::Run, int>> out;
-        out.reserve(h.size());
-        for (auto const& [run, count] : h) {
-            out.push_back({ { run.first, run.second }, count });
+    std::vector<Entry> list(std::string const& levelKey) {
+        std::vector<Entry> out;
+        for (auto const& [run, count] : load(levelKey)) {
+            out.push_back({ run.first, run.second, count });
         }
         return out;
     }
 
-    void addRun(std::string const& levelKey, int start, int end, int count) {
-        if (count <= 0) return;
-        start = std::clamp(start, 0, 100);
-        end = std::clamp(end, 0, 100);
-        if (end <= start) return;
-        auto h = load(levelKey);
-        h[{ start, end }] += count;
-        store(levelKey, h);
+    void replace(std::string const& levelKey, std::vector<Entry> const& entries) {
+        chain::History all;
+        for (auto const& e : entries) {
+            if (e.count <= 0 || e.start < 0 || e.end > 100 || e.start >= e.end) continue;
+            all[{ e.start, e.end }] += e.count;
+        }
+        Mod::get()->setSavedValue<std::string>(storageKey(levelKey), chain::serialize(all));
+
+        auto it = s_session.find(levelKey);
+        if (it == s_session.end()) return;
+        for (auto run = it->second.begin(); run != it->second.end();) {
+            auto found = all.find(run->first);
+            if (found == all.end()) {
+                run = it->second.erase(run);
+            }
+            else {
+                run->second = std::min(run->second, found->second);
+                ++run;
+            }
+        }
     }
 
-    void removeRun(std::string const& levelKey, int start, int end) {
-        auto h = load(levelKey);
-        h.erase({ start, end });
-        store(levelKey, h);
+    void reset(std::string const& levelKey) {
+        Mod::get()->setSavedValue<std::string>(storageKey(levelKey), "");
+        s_session.erase(levelKey);
     }
 }

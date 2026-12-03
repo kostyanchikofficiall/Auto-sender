@@ -1,13 +1,14 @@
 #include "NotifierPopup.hpp"
 #include "History.hpp"
 #include "Notify.hpp"
+#include "Stats.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 
-#include <algorithm>
+#include <tuple>
 
 using namespace geode::prelude;
 using cfg::Service;
@@ -16,7 +17,7 @@ namespace {
     constexpr float WIDTH = 380.f;
     constexpr float HEIGHT = 290.f;
     constexpr size_t ROWS_PER_PAGE = 4;
-    constexpr size_t HIST_MAX_VISIBLE = 5;
+    constexpr size_t PROG_ROWS_PER_PAGE = 4;
     constexpr char const* TOKEN_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
     constexpr char const* TELEGRAM_CHAT_FILTER =
@@ -39,6 +40,19 @@ namespace {
         return input;
     }
 
+    // Whole-number input (digits only), e.g. attempts or a run count.
+    TextInput* numberInput(int value, int maxChars, float width, Function<void(int)> onChange) {
+        auto input = TextInput::create(width, "0");
+        input->setCommonFilter(CommonFilter::Uint);
+        input->setMaxCharCount(static_cast<size_t>(maxChars));
+        input->setString(fmt::format("{}", value));
+        input->setScale(.75f);
+        input->setCallback([onChange = std::move(onChange)](std::string const& text) mutable {
+            onChange(utils::numFromString<int>(text).unwrapOr(0));
+        });
+        return input;
+    }
+
     char const* serviceTitle(Service service) {
         return service == Service::Telegram ? "Telegram" : "Discord";
     }
@@ -55,6 +69,7 @@ NotifierPopup* NotifierPopup::create(PlayLayer* layer) {
 }
 
 bool NotifierPopup::init(PlayLayer* layer) {
+    // GJ_square02 is the gray panel (the default GJ_square01 is brown)
     if (!Popup::init(WIDTH, HEIGHT, "GJ_square02.png")) return false;
 
     m_key = cfg::levelKey(layer->m_level);
@@ -74,24 +89,37 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_progMin = static_cast<int>(cfg::setting<int64_t>("prog-min-runs"));
     m_progMax = static_cast<int>(cfg::setting<int64_t>("prog-max-runs"));
 
+    // stats + progs
+    m_realAttempts = layer->m_level->m_attempts.value();
+    m_bonusAttempts = stats::bonusAttempts(m_key);
+    auto bonusSeconds = stats::bonusPlaytime(m_key);
+    m_bonusHours = static_cast<int>(bonusSeconds / 3600);
+    m_bonusMinutes = static_cast<int>((bonusSeconds % 3600) / 60);
+    m_showPlaytime = cfg::setting<bool>("show-playtime");
+    m_showToday = cfg::setting<bool>("show-today");
+    m_showSessionTime = cfg::setting<bool>("show-session-time");
+    m_sessionPerLevel = cfg::setting<bool>("session-per-level");
+    m_progs = history::list(m_key);
+
     this->setTitle("Notifier");
 
+    // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[5] = { "Runs", "Telegram", "Discord", "Extra", "History" };
-    for (size_t i = 0; i < 5; i++) {
+    char const* names[6] = { "Runs", "TG", "Discord", "Extra", "Stats", "Progs" };
+    for (size_t i = 0; i < 6; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create(names[i], 70, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .5f),
+            ButtonSprite::create(names[i], 56, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .45f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.f) * 70.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.5f) * 60.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
+    // save button + status line
     auto saveBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Save", "goldFont.fnt", "GJ_button_01.png", .7f),
         [this](auto) {
-            this->save();
-            this->setStatus("All changes saved", { 120, 255, 120 });
+            if (this->save()) this->setStatus("All changes saved", { 120, 255, 120 });
         }
     );
     saveBtn->setPosition({ WIDTH / 2 + 50.f, 22.f });
@@ -108,8 +136,10 @@ bool NotifierPopup::init(PlayLayer* layer) {
     this->buildServiceTab(Service::Telegram);
     this->buildServiceTab(Service::Discord);
     this->buildExtraTab();
-    this->buildHistoryTab();
+    this->buildStatsTab();
+    this->buildProgsTab();
 
+    // open the service tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
     size_t first = anyReady ? 0 : 1;
     this->showTab(first);
@@ -140,13 +170,10 @@ void NotifierPopup::showTab(size_t tab) {
     for (size_t i = 0; i < m_tabs.size(); i++) {
         bool active = i == tab;
         m_tabs[i]->setVisible(active);
+        // hidden text inputs and buttons must not receive touches
         m_tabs[i]->setPositionX(active ? 0.f : 10000.f);
         static_cast<ButtonSprite*>(m_tabButtons[i]->getNormalImage())
             ->updateBGImage(active ? "GJ_button_01.png" : "GJ_button_04.png");
-    }
-    if (tab == 4) {
-        this->updatePlaytimeLabel();
-        this->updateAttemptsLabel();
     }
 }
 
@@ -156,6 +183,7 @@ void NotifierPopup::buildRunsTab() {
     float left = 30.f;
 
     auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
+        // the callback fires before the toggler flips
         m_config.enabled = !t->isToggled();
         this->markDirty();
     });
@@ -178,6 +206,7 @@ void NotifierPopup::buildRunsTab() {
         { 0.f, .5f }, "chatFont.fnt"
     )->setColor({ 200, 200, 200 });
 
+    // reset run history of this level
     m_resetButton = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Reset runs", "bigFont.fnt", "GJ_button_06.png", .5f),
         [this](auto) {
@@ -195,6 +224,7 @@ void NotifierPopup::buildRunsTab() {
     m_resetButton->setPosition({ WIDTH / 2 - 70.f, 22.f });
     menu->addChild(m_resetButton);
 
+    // --- minimum run progress mode ---
     m_runModeNode = CCNode::create();
     tab->addChild(m_runModeNode);
 
@@ -216,6 +246,7 @@ void NotifierPopup::buildRunsTab() {
         { left, HEIGHT - 187.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
     );
 
+    // --- start positions mode ---
     m_startPosNode = CCNode::create();
     tab->addChild(m_startPosNode);
 
@@ -230,6 +261,7 @@ void NotifierPopup::buildRunsTab() {
 
     size_t rows = m_startPos.percents.size() + 1;
     if (rows > ROWS_PER_PAGE) {
+        // page controls sit in their own strip below the rows
         m_pageMenu = this->addMenu(m_startPosNode);
         auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
         prevSpr->setScale(.4f);
@@ -256,6 +288,7 @@ void NotifierPopup::buildRunsTab() {
         m_pageMenu->addChild(next);
 
         m_pageLabel = this->addLabel(m_startPosNode, "", { WIDTH / 2, 66.f }, .4f, { .5f, .5f });
+        // start on the page with the active start position
         m_page = m_startPos.activeRow / ROWS_PER_PAGE;
     }
 
@@ -286,7 +319,7 @@ void NotifierPopup::buildRows() {
             : fmt::format("SP {} ({}%)", row, cfg::formatPercent(m_startPos.percents[row - 1]));
         auto label = this->addLabel(m_rowsNode, name, { 30.f, y }, .35f);
         if (row == m_startPos.activeRow) {
-            label->setColor({ 120, 255, 120 });
+            label->setColor({ 120, 255, 120 }); // the start position you are playing from
         }
 
         auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [this, row](CCMenuItemToggler* t) {
@@ -315,6 +348,7 @@ void NotifierPopup::buildRows() {
 void NotifierPopup::updateModeVisibility() {
     m_runModeNode->setVisible(m_config.runMode);
     m_startPosNode->setVisible(!m_config.runMode);
+    // keep hidden inputs out of reach
     m_runModeNode->setPositionX(m_config.runMode ? 0.f : 10000.f);
     m_startPosNode->setPositionX(m_config.runMode ? 10000.f : 0.f);
 }
@@ -483,168 +517,253 @@ void NotifierPopup::buildExtraTab() {
     )->setColor({ 200, 200, 200 });
 }
 
-// ---------------- History tab ----------------
+void NotifierPopup::refreshInfo() {
+    if (!m_infoAttempts || !m_infoPlaytime) return;
+    auto snap = stats::snapshot(m_key, m_realAttempts);
+    m_infoAttempts->setString(fmt::format(
+        "Attempts: {} ({} old + {} real), +{} today",
+        snap.attemptsTotal, snap.attemptsBonus, snap.attemptsReal, snap.attemptsToday
+    ).c_str());
+    m_infoPlaytime->setString(fmt::format(
+        "Playtime: {} (+{} today), session {}",
+        stats::duration(snap.playtime), stats::duration(snap.playtimeToday), stats::duration(snap.session)
+    ).c_str());
+}
 
-void NotifierPopup::buildHistoryTab() {
+void NotifierPopup::buildStatsTab() {
     auto tab = m_tabs[4];
     auto menu = this->addMenu(tab);
     float left = 30.f;
 
-    m_playtimeLabel = this->addLabel(tab, "", { left, HEIGHT - 76.f }, .4f, { 0.f, .5f });
-    this->updatePlaytimeLabel();
-
-    m_attemptsLabel = this->addLabel(tab, "", { left, HEIGHT - 94.f }, .4f, { 0.f, .5f });
-    this->updateAttemptsLabel();
-
-    auto resetAttempts = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Reset attempts", "bigFont.fnt", "GJ_button_06.png", .4f),
-        [this](auto) {
-            createQuickPopup(
-                "Reset attempts",
-                "Forget the saved attempts count for this level?",
-                "Cancel", "Reset",
-                [self = Ref(this)](FLAlertLayer*, bool ok) {
-                    if (!ok) return;
-                    cfg::setSavedAttempts(self->m_key, 0);
-                    self->updateAttemptsLabel();
-                    self->setStatus("Attempts reset", { 120, 255, 120 });
-                }
-            );
-        }
-    );
-    resetAttempts->setPosition({ WIDTH - 70.f, HEIGHT - 94.f });
-    menu->addChild(resetAttempts);
-
-    // Add run row
-    this->addLabel(tab, "Start", { left, HEIGHT - 122.f }, .35f);
-    m_histStartInput = TextInput::create(50.f, "0");
-    m_histStartInput->setCommonFilter(CommonFilter::Uint);
-    m_histStartInput->setMaxCharCount(3);
-    m_histStartInput->setScale(.75f);
-    m_histStartInput->setString("0");
-    m_histStartInput->setPosition({ left + 60.f, HEIGHT - 122.f });
-    tab->addChild(m_histStartInput);
-
-    this->addLabel(tab, "End", { left + 100.f, HEIGHT - 122.f }, .35f);
-    m_histEndInput = TextInput::create(50.f, "100");
-    m_histEndInput->setCommonFilter(CommonFilter::Uint);
-    m_histEndInput->setMaxCharCount(3);
-    m_histEndInput->setScale(.75f);
-    m_histEndInput->setString("100");
-    m_histEndInput->setPosition({ left + 140.f, HEIGHT - 122.f });
-    tab->addChild(m_histEndInput);
-
-    this->addLabel(tab, "x", { left + 178.f, HEIGHT - 122.f }, .35f);
-    m_histCountInput = TextInput::create(40.f, "1");
-    m_histCountInput->setCommonFilter(CommonFilter::Uint);
-    m_histCountInput->setMaxCharCount(3);
-    m_histCountInput->setScale(.75f);
-    m_histCountInput->setString("1");
-    m_histCountInput->setPosition({ left + 205.f, HEIGHT - 122.f });
-    tab->addChild(m_histCountInput);
-
-    auto addBtn = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Add", "bigFont.fnt", "GJ_button_01.png", .5f),
-        [this](auto) { this->promptAddRun(); }
-    );
-    addBtn->setPosition({ WIDTH - 50.f, HEIGHT - 122.f });
-    menu->addChild(addBtn);
-
-    m_historyListNode = CCNode::create();
-    tab->addChild(m_historyListNode);
-
-    this->rebuildHistoryList();
-}
-
-void NotifierPopup::updatePlaytimeLabel() {
-    if (!m_playtimeLabel) return;
-    double session = cfg::sessionPlaytime();
-    double today   = cfg::todayPlaytime();
-    double total   = cfg::totalPlaytime();
-    m_playtimeLabel->setString(
-        fmt::format(
-            "Session {:.1f}h   Today {:.1f}h   Total {:.1f}h",
-            session / 3600.0, today / 3600.0, total / 3600.0
-        ).c_str()
-    );
-}
-
-void NotifierPopup::updateAttemptsLabel() {
-    if (!m_attemptsLabel) return;
-    int saved = cfg::savedAttempts(m_key);
-    m_attemptsLabel->setString(fmt::format("Saved attempts: {}", saved).c_str());
-}
-
-void NotifierPopup::rebuildHistoryList() {
-    if (!m_historyListNode) return;
-    m_historyListNode->removeAllChildren();
-    auto menu = this->addMenu(m_historyListNode);
-
-    auto entries = history::list(m_key);
-    std::sort(entries.begin(), entries.end(), [](auto const& a, auto const& b) {
-        if (a.first.start != b.first.start) return a.first.start < b.first.start;
-        return a.first.end < b.first.end;
+    this->addLabel(tab, "Old attempts (added)", { left, HEIGHT - 76.f }, .4f);
+    auto attempts = numberInput(m_bonusAttempts, 9, 100.f, [this](int value) {
+        if (m_bonusAttempts == value) return;
+        m_bonusAttempts = value;
+        this->markDirty();
     });
+    attempts->setPosition({ WIDTH - 80.f, HEIGHT - 76.f });
+    tab->addChild(attempts);
 
-    float y = HEIGHT - 152.f;
-    size_t shown = 0;
-    for (auto const& [run, count] : entries) {
-        if (shown >= HIST_MAX_VISIBLE) break;
-        auto text = fmt::format("{}-{}  x{}", run.start, run.end, count);
-        this->addLabel(m_historyListNode, text, { 30.f, y }, .35f, { 0.f, .5f });
+    this->addLabel(tab, "Old playtime (h / min)", { left, HEIGHT - 102.f }, .4f);
+    auto hours = numberInput(m_bonusHours, 5, 70.f, [this](int value) {
+        if (m_bonusHours == value) return;
+        m_bonusHours = value;
+        this->markDirty();
+    });
+    hours->setPosition({ WIDTH - 105.f, HEIGHT - 102.f });
+    tab->addChild(hours);
+    auto minutes = numberInput(m_bonusMinutes, 3, 50.f, [this](int value) {
+        if (m_bonusMinutes == value) return;
+        m_bonusMinutes = value;
+        this->markDirty();
+    });
+    minutes->setPosition({ WIDTH - 52.f, HEIGHT - 102.f });
+    tab->addChild(minutes);
 
-        auto delBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("X", "bigFont.fnt", "GJ_button_06.png", .4f),
-            [this, run = run](auto) { this->promptRemoveRun(run); }
-        );
-        delBtn->setPosition({ WIDTH - 40.f, y });
-        menu->addChild(delBtn);
-
-        y -= 20.f;
-        shown++;
+    struct Toggle { char const* label; bool NotifierPopup::* value; };
+    Toggle toggles[] = {
+        { "Show playtime", &NotifierPopup::m_showPlaytime },
+        { "Show \"today\" values", &NotifierPopup::m_showToday },
+        { "Show session time", &NotifierPopup::m_showSessionTime },
+        { "Session: from level entry (off: game start)", &NotifierPopup::m_sessionPerLevel },
+    };
+    float y = HEIGHT - 130.f;
+    for (auto const& toggle : toggles) {
+        auto value = toggle.value;
+        auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [this, value](CCMenuItemToggler* t) {
+            this->*value = !t->isToggled();
+            this->markDirty();
+        });
+        button->toggle(this->*value);
+        button->setPosition({ left, y });
+        menu->addChild(button);
+        this->addLabel(tab, toggle.label, { left + 18.f, y }, .36f);
+        y -= 22.f;
     }
 
-    if (entries.empty()) {
+    m_infoAttempts = this->addLabel(tab, "", { left, 76.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
+    m_infoPlaytime = this->addLabel(tab, "", { left, 63.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
+    m_infoAttempts->setColor({ 200, 200, 200 });
+    m_infoPlaytime->setColor({ 200, 200, 200 });
+    this->refreshInfo();
+}
+
+void NotifierPopup::buildProgsTab() {
+    auto tab = m_tabs[5];
+    auto menu = this->addMenu(tab);
+
+    auto header = [&](char const* text, float x) {
+        this->addLabel(tab, text, { x, HEIGHT - 70.f }, .33f, { .5f, .5f })->setColor({ 255, 200, 80 });
+    };
+    header("Start %", 80.f);
+    header("End %", 140.f);
+    header("Count", 215.f);
+
+    m_progRowsNode = CCNode::create();
+    tab->addChild(m_progRowsNode);
+
+    // page arrows (a separate menu, so rebuilding the rows never frees a pressed button)
+    auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    prevSpr->setScale(.4f);
+    auto prev = CCMenuItemExt::createSpriteExtra(prevSpr, [this](auto) {
+        if (m_progPage > 0) {
+            m_progPage--;
+            this->rebuildProgsLater();
+        }
+    });
+    prev->setPosition({ WIDTH / 2 - 45.f, 112.f });
+    menu->addChild(prev);
+
+    auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    nextSpr->setScale(.4f);
+    nextSpr->setFlipX(true);
+    auto next = CCMenuItemExt::createSpriteExtra(nextSpr, [this](auto) {
+        size_t pages = std::max<size_t>(1, (m_progs.size() + PROG_ROWS_PER_PAGE - 1) / PROG_ROWS_PER_PAGE);
+        if (m_progPage + 1 < pages) {
+            m_progPage++;
+            this->rebuildProgsLater();
+        }
+    });
+    next->setPosition({ WIDTH / 2 + 45.f, 112.f });
+    menu->addChild(next);
+
+    m_progPageLabel = this->addLabel(tab, "", { WIDTH / 2, 112.f }, .4f, { .5f, .5f });
+
+    // add a new run
+    this->addLabel(tab, "New", { 30.f, 86.f }, .35f)->setColor({ 120, 255, 120 });
+    auto newStart = numberInput(m_newStart, 3, 50.f, [this](int value) { m_newStart = value; });
+    newStart->setPosition({ 80.f, 86.f });
+    tab->addChild(newStart);
+    this->addLabel(tab, "-", { 110.f, 86.f }, .5f, { .5f, .5f });
+    auto newEnd = numberInput(m_newEnd, 3, 50.f, [this](int value) { m_newEnd = value; });
+    newEnd->setPosition({ 140.f, 86.f });
+    tab->addChild(newEnd);
+    this->addLabel(tab, "x", { 180.f, 86.f }, .4f, { .5f, .5f });
+    auto newCount = numberInput(m_newCount, 5, 70.f, [this](int value) { m_newCount = value; });
+    newCount->setPosition({ 215.f, 86.f });
+    tab->addChild(newCount);
+
+    auto add = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Add", "goldFont.fnt", "GJ_button_01.png", .5f),
+        [this](auto) { this->addProg(); }
+    );
+    add->setPosition({ 290.f, 86.f });
+    menu->addChild(add);
+
+    this->buildProgRows();
+}
+
+void NotifierPopup::rebuildProgsLater() {
+    // rebuilt on the next frame: a pressed button must not be freed while it is still running
+    this->runAction(CCSequence::create(
+        CCDelayTime::create(0.f),
+        CallFuncExt::create([this]() { this->buildProgRows(); }),
+        nullptr
+    ));
+}
+
+void NotifierPopup::buildProgRows() {
+    m_progRowsNode->removeAllChildren();
+    auto menu = this->addMenu(m_progRowsNode);
+
+    size_t pages = std::max<size_t>(1, (m_progs.size() + PROG_ROWS_PER_PAGE - 1) / PROG_ROWS_PER_PAGE);
+    if (m_progPage >= pages) m_progPage = pages - 1;
+    size_t first = m_progPage * PROG_ROWS_PER_PAGE;
+    size_t last = std::min(m_progs.size(), first + PROG_ROWS_PER_PAGE);
+
+    for (size_t i = first; i < last; i++) {
+        float y = HEIGHT - 90.f - static_cast<float>(i - first) * 21.f;
+
+        auto start = numberInput(m_progs[i].start, 3, 50.f, [this, i](int value) {
+            if (i >= m_progs.size() || m_progs[i].start == value) return;
+            m_progs[i].start = value;
+            m_progsChanged = true;
+            this->markDirty();
+        });
+        start->setPosition({ 80.f, y });
+        m_progRowsNode->addChild(start);
+
+        this->addLabel(m_progRowsNode, "-", { 110.f, y }, .5f, { .5f, .5f });
+
+        auto end = numberInput(m_progs[i].end, 3, 50.f, [this, i](int value) {
+            if (i >= m_progs.size() || m_progs[i].end == value) return;
+            m_progs[i].end = value;
+            m_progsChanged = true;
+            this->markDirty();
+        });
+        end->setPosition({ 140.f, y });
+        m_progRowsNode->addChild(end);
+
+        this->addLabel(m_progRowsNode, "x", { 180.f, y }, .4f, { .5f, .5f });
+
+        auto count = numberInput(m_progs[i].count, 5, 70.f, [this, i](int value) {
+            if (i >= m_progs.size() || m_progs[i].count == value) return;
+            m_progs[i].count = value;
+            m_progsChanged = true;
+            this->markDirty();
+        });
+        count->setPosition({ 215.f, y });
+        m_progRowsNode->addChild(count);
+
+        auto trash = CCSprite::createWithSpriteFrameName("GJ_deleteBtn_001.png");
+        trash->setScale(.5f);
+        auto remove = CCMenuItemExt::createSpriteExtra(trash, [this, i](auto) {
+            if (i >= m_progs.size()) return;
+            m_progs.erase(m_progs.begin() + static_cast<std::ptrdiff_t>(i));
+            m_progsChanged = true;
+            this->markDirty();
+            this->rebuildProgsLater();
+        });
+        remove->setPosition({ 290.f, y });
+        menu->addChild(remove);
+    }
+
+    if (m_progs.empty()) {
         this->addLabel(
-            m_historyListNode, "No runs recorded yet.",
-            { 30.f, HEIGHT - 152.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
+            m_progRowsNode, "No recorded runs for this level yet. Add one below.",
+            { 30.f, HEIGHT - 100.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
         )->setColor({ 200, 200, 200 });
-    } else if (entries.size() > HIST_MAX_VISIBLE) {
-        this->addLabel(
-            m_historyListNode, fmt::format("... and {} more", entries.size() - HIST_MAX_VISIBLE),
-            { 30.f, y }, .5f, { 0.f, .5f }, "chatFont.fnt"
-        )->setColor({ 200, 200, 200 });
+    }
+
+    if (m_progPageLabel) {
+        m_progPageLabel->setString(fmt::format("{}/{}", m_progPage + 1, pages).c_str());
     }
 }
 
-void NotifierPopup::promptAddRun() {
-    int start = parsePercent(m_histStartInput->getString());
-    int end   = parsePercent(m_histEndInput->getString());
-    int count = std::max(1, utils::numFromString<int>(m_histCountInput->getString()).unwrapOr(1));
-    if (end <= start) {
-        this->setStatus("End must be > Start", { 255, 110, 110 });
+void NotifierPopup::addProg() {
+    if (m_newStart < 0 || m_newEnd > 100 || m_newStart >= m_newEnd) {
+        this->setStatus("New run: start must be lower than end (0-100)", { 255, 110, 110 });
         return;
     }
-    history::addRun(m_key, start, end, count);
-    this->rebuildHistoryList();
-    this->setStatus(fmt::format("Added {}-{} x{}", start, end, count), { 120, 255, 120 });
-}
+    if (m_newCount <= 0) {
+        this->setStatus("New run: count must be at least 1", { 255, 110, 110 });
+        return;
+    }
 
-void NotifierPopup::promptRemoveRun(chain::Run run) {
-    createQuickPopup(
-        "Delete run",
-        fmt::format("Remove all records of {}-{}?", run.start, run.end),
-        "Cancel", "Delete",
-        [this, run](FLAlertLayer*, bool ok) {
-            if (!ok) return;
-            history::removeRun(m_key, run.start, run.end);
-            this->rebuildHistoryList();
-            this->setStatus("Run removed", { 120, 255, 120 });
+    bool merged = false;
+    for (auto& entry : m_progs) {
+        if (entry.start == m_newStart && entry.end == m_newEnd) {
+            entry.count += m_newCount;
+            merged = true;
+            break;
         }
-    );
+    }
+    if (!merged) {
+        m_progs.push_back({ m_newStart, m_newEnd, m_newCount });
+        std::stable_sort(m_progs.begin(), m_progs.end(), [](auto const& a, auto const& b) {
+            return std::tie(a.start, a.end) < std::tie(b.start, b.end);
+        });
+    }
+    for (size_t i = 0; i < m_progs.size(); i++) {
+        if (m_progs[i].start == m_newStart && m_progs[i].end == m_newEnd) {
+            m_progPage = i / PROG_ROWS_PER_PAGE; // show the new row
+            break;
+        }
+    }
+    m_progsChanged = true;
+    this->markDirty();
+    this->rebuildProgsLater();
 }
-
-// ---------------- Common ----------------
 
 void NotifierPopup::markDirty() {
     m_dirty = true;
@@ -655,6 +774,7 @@ void NotifierPopup::setStatus(std::string const& text, ccColor3B color) {
     if (!m_status) return;
     m_status->setString(text.c_str());
     m_status->setColor(color);
+    // keep long error messages inside the popup
     float maxWidth = WIDTH - 40.f;
     m_status->setScale(.3f);
     if (m_status->getScaledContentSize().width > maxWidth) {
@@ -662,7 +782,19 @@ void NotifierPopup::setStatus(std::string const& text, ccColor3B color) {
     }
 }
 
-void NotifierPopup::save() {
+bool NotifierPopup::save() {
+    // validate the run history first: nothing is written if a row is broken
+    if (m_progsChanged) {
+        for (auto const& entry : m_progs) {
+            // rows with count 0 are simply removed
+            if (entry.count <= 0) continue;
+            if (entry.start < 0 || entry.end > 100 || entry.start >= entry.end) {
+                this->setStatus("Progs: every row needs 0 <= start < end <= 100", { 255, 110, 110 });
+                return false;
+            }
+        }
+    }
+
     cfg::save(m_key, m_config);
     for (auto service : { Service::Telegram, Service::Discord }) {
         auto i = index(service);
@@ -671,6 +803,7 @@ void NotifierPopup::save() {
         cfg::setServiceEnabled(service, m_on[i]);
     }
 
+    // global message options
     auto mod = Mod::get();
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
@@ -681,7 +814,29 @@ void NotifierPopup::save() {
     mod->setSettingValue<bool>("show-progs", m_showProgs);
     mod->setSettingValue<int64_t>("prog-min-runs", m_progMin);
     mod->setSettingValue<int64_t>("prog-max-runs", m_progMax);
+    mod->setSettingValue<bool>("show-playtime", m_showPlaytime);
+    mod->setSettingValue<bool>("show-today", m_showToday);
+    mod->setSettingValue<bool>("show-session-time", m_showSessionTime);
+    mod->setSettingValue<bool>("session-per-level", m_sessionPerLevel);
+
+    // per-level stats
+    m_bonusAttempts = std::clamp(m_bonusAttempts, 0, 999999999);
+    m_bonusHours = std::clamp(m_bonusHours, 0, 99999);
+    m_bonusMinutes = std::clamp(m_bonusMinutes, 0, 999);
+    stats::setBonusAttempts(m_key, m_bonusAttempts);
+    stats::setBonusPlaytime(m_key, static_cast<int64_t>(m_bonusHours) * 3600 + static_cast<int64_t>(m_bonusMinutes) * 60);
+    this->refreshInfo();
+
+    // run history
+    if (m_progsChanged) {
+        history::replace(m_key, m_progs);
+        m_progs = history::list(m_key); // merged / sorted / cleaned
+        m_progsChanged = false;
+        this->rebuildProgsLater();
+    }
+
     m_dirty = false;
+    return true;
 }
 
 void NotifierPopup::onClose(CCObject* sender) {
@@ -692,7 +847,7 @@ void NotifierPopup::onClose(CCObject* sender) {
     createQuickPopup(
         "Unsaved changes", "Save changes before closing?", "Discard", "Save",
         [self = Ref(this)](FLAlertLayer*, bool save) {
-            if (save) self->save();
+            if (save && !self->save()) return; // invalid input: stay open so it can be fixed
             self->m_dirty = false;
             self->Popup::onClose(nullptr);
         }
