@@ -1,3 +1,10 @@
+# v3.0.1
+- New: hashtag. One hashtag that you type yourself (Extra tab of the mod window or mod settings). It is added on the last line of every post, exactly as typed. Empty = nothing.
+- Fix: message texts from older versions were kept in saved settings, so new stats (`{statsText}`) never appeared. The text settings were renamed (`text-*`), so the new defaults apply.
+- Fix: placeholder values containing `{...}` (e.g. a nickname) are no longer substituted a second time.
+- Fix: long messages are shortened before the hashtags so they are never cut off.
+- Fix: run history parsing no longer uses `sscanf` (MSVC warning).
+
 # v3.0.0
 - Attempts: enter the attempts from an old copy of the level (Stats tab), they are added to the new ones. Messages show the sum, e.g. "Attempts: 29018 (+391 today)"
 - Playtime per level (only while you play: pause menu and end screen are not counted), "+ today" at local midnight, optional starting playtime from an old copy (hours / minutes)

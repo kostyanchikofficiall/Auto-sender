@@ -82,6 +82,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
         m_on[i] = cfg::serviceEnabled(service);
     }
     m_nickname = cfg::setting<std::string>("nickname");
+    m_hashtag = cfg::setting<std::string>("hashtag");
     m_showAttempts = cfg::setting<bool>("show-attempts");
     m_showSession = cfg::setting<bool>("show-count-session");
     m_showTotal = cfg::setting<bool>("show-count-total");
@@ -461,6 +462,19 @@ void NotifierPopup::buildExtraTab() {
     });
     tab->addChild(nick);
 
+    this->addLabel(tab, "Hashtag", { left, HEIGHT - 102.f }, .4f);
+    auto tag = TextInput::create(180.f, "#hashtag (empty = none)");
+    tag->setMaxCharCount(40);
+    tag->setScale(.8f);
+    tag->setString(m_hashtag);
+    tag->setPosition({ WIDTH - 100.f, HEIGHT - 102.f });
+    tag->setCallback([this](std::string const& text) {
+        if (m_hashtag == text) return;
+        m_hashtag = text;
+        this->markDirty();
+    });
+    tab->addChild(tag);
+
     struct Toggle { char const* label; bool NotifierPopup::* value; };
     Toggle toggles[] = {
         { "Show attempts", &NotifierPopup::m_showAttempts },
@@ -468,7 +482,7 @@ void NotifierPopup::buildExtraTab() {
         { "Show run count: all time (total x19)", &NotifierPopup::m_showTotal },
         { "Show progs (beaten in several runs)", &NotifierPopup::m_showProgs },
     };
-    float y = HEIGHT - 108.f;
+    float y = HEIGHT - 132.f;
     for (auto const& toggle : toggles) {
         auto value = toggle.value;
         auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [this, value](CCMenuItemToggler* t) {
@@ -479,7 +493,7 @@ void NotifierPopup::buildExtraTab() {
         button->setPosition({ left, y });
         menu->addChild(button);
         this->addLabel(tab, toggle.label, { left + 18.f, y }, .36f);
-        y -= 22.f;
+        y -= 20.f;
     }
 
     this->addLabel(tab, "Prog: beaten in N runs, from / to", { left, y - 6.f }, .36f);
@@ -808,6 +822,7 @@ bool NotifierPopup::save() {
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
     mod->setSettingValue<std::string>("nickname", m_nickname);
+    mod->setSettingValue<std::string>("hashtag", m_hashtag);
     mod->setSettingValue<bool>("show-attempts", m_showAttempts);
     mod->setSettingValue<bool>("show-count-session", m_showSession);
     mod->setSettingValue<bool>("show-count-total", m_showTotal);

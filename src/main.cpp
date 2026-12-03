@@ -10,6 +10,7 @@
 #include <Geode/modify/PlayLayer.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -178,10 +179,10 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         }
 
         std::string templ;
-        if (completed && isProg) templ = cfg::setting<std::string>("msg-prog");
-        else if (completed && fromZero) templ = cfg::setting<std::string>("msg-beat");
-        else if (fromZero) templ = cfg::setting<std::string>("msg-death");
-        else templ = cfg::setting<std::string>("msg-run");
+        if (completed && isProg) templ = cfg::setting<std::string>("text-prog");
+        else if (completed && fromZero) templ = cfg::setting<std::string>("text-beat");
+        else if (fromZero) templ = cfg::setting<std::string>("text-death");
+        else templ = cfg::setting<std::string>("text-run");
 
         bool showSession = cfg::setting<bool>("show-count-session");
         bool showTotal = cfg::setting<bool>("show-count-total");
@@ -199,6 +200,13 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         // "Attempts: 9182 (+391 today), playtime: 29h 05m (+3h 39m today)"
         std::string statsLine = stats::line(snap);
         std::string statsText = statsLine.empty() ? std::string() : "\n" + statsLine;
+
+        // one hashtag, exactly as typed by the user; goes last on its own line
+        auto tags = cfg::setting<std::string>("hashtag");
+        while (!tags.empty() && std::isspace(static_cast<unsigned char>(tags.back()))) tags.pop_back();
+        size_t tagStart = 0;
+        while (tagStart < tags.size() && std::isspace(static_cast<unsigned char>(tags[tagStart]))) tagStart++;
+        tags.erase(0, tagStart);
 
         auto caption = cfg::fillTemplate(templ, {
             { "player", cfg::playerName() },
@@ -221,6 +229,17 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             { "runs", runsText },
             { "progcount", std::to_string(progCount) },
         });
+
+        // hashtags go last; the text is shortened first so they are never cut off
+        if (!tags.empty()) {
+            constexpr size_t LIMIT = 1000; // Telegram caption limit is 1024
+            if (caption.size() + tags.size() + 1 > LIMIT && tags.size() + 1 < LIMIT) {
+                size_t cut = LIMIT - tags.size() - 1;
+                while (cut > 0 && (static_cast<unsigned char>(caption[cut]) & 0xC0) == 0x80) cut--;
+                caption.resize(cut);
+            }
+            caption += "\n" + tags;
+        }
 
         if (completed) {
             s_pendingComplete = std::move(caption);

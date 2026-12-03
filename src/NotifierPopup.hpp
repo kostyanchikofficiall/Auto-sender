@@ -55,6 +55,7 @@ protected:
     std::array<std::string, 2> m_chat;
     std::array<bool, 2> m_on{};
     std::string m_nickname;
+    std::string m_hashtag;
     bool m_showAttempts = true;
     bool m_showSession = true;
     bool m_showTotal = true;

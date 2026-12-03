@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <charconv>
 #include <map>
 #include <optional>
 #include <string>
@@ -29,8 +30,17 @@ namespace chain {
             auto part = text.substr(pos, next - pos);
             pos = next + 1;
 
+            // "start-end:count"
             int s = 0, e = 0, c = 0;
-            if (sscanf(part.c_str(), "%d-%d:%d", &s, &e, &c) == 3 && c > 0 && s >= 0 && e <= 100 && s < e) {
+            auto const* it = part.data();
+            auto const* end = part.data() + part.size();
+            auto r1 = std::from_chars(it, end, s);
+            if (r1.ec != std::errc() || r1.ptr == end || *r1.ptr != '-') continue;
+            auto r2 = std::from_chars(r1.ptr + 1, end, e);
+            if (r2.ec != std::errc() || r2.ptr == end || *r2.ptr != ':') continue;
+            auto r3 = std::from_chars(r2.ptr + 1, end, c);
+            if (r3.ec != std::errc()) continue;
+            if (c > 0 && s >= 0 && e <= 100 && s < e) {
                 history[{ s, e }] += c;
             }
         }

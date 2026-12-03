@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v3.0.0",
+	"version": "v3.0.1",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -75,25 +75,25 @@
 			"name": "Messages",
 			"description": "Placeholders: {player}, {level}, {percent}, {start}, {end}, {counts} (\" x2 (total x19)\" - see the show-count settings), {count} (this session), {total} (all time), {runs}, {progcount}. Stats: {statsText} (a new line with attempts / playtime, or empty), {stats} (the same without the new line), {attempts} (real + old), {attemptsReal}, {attemptsToday}, {attemptsText} (\" Attempts: N\" or empty), {playtime}, {playtimeToday}, {sessionTime}"
 		},
-		"msg-death": {
+		"text-death": {
 			"type": "string",
 			"name": "Death message",
 			"description": "See Messages for placeholders",
 			"default": "{player} died at {percent}% on {level}.{statsText}"
 		},
-		"msg-run": {
+		"text-run": {
 			"type": "string",
 			"name": "Run message",
 			"description": "See Messages for placeholders",
 			"default": "{player} got a run {start}-{end}%{counts} on {level}.{statsText}"
 		},
-		"msg-beat": {
+		"text-beat": {
 			"type": "string",
 			"name": "Level complete message",
 			"description": "See Messages for placeholders",
 			"default": "{player} beat {level}!{statsText}"
 		},
-		"msg-prog": {
+		"text-prog": {
 			"type": "string",
 			"name": "Prog message",
 			"description": "Level beaten by combining several runs. See Messages for placeholders",
@@ -151,6 +151,12 @@
 			"type": "string",
 			"name": "Nickname",
 			"description": "Empty = your Geometry Dash username. Also editable in the mod window (Extra tab).",
+			"default": ""
+		},
+		"hashtag": {
+			"type": "string",
+			"name": "Hashtag",
+			"description": "One hashtag, written exactly as you type it (e.g. #mylevel). Added on the last line of every post. Empty = nothing is added. Also editable in the mod window (Extra tab).",
 			"default": ""
 		},
 		"prog-title": {

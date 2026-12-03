@@ -6,6 +6,7 @@
 #include <Geode/binding/StartPosObject.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -149,11 +150,33 @@ namespace cfg {
         return fmt::format("{:.{}f}", shown, places);
     }
 
+    // Single pass, so a value that itself contains "{...}" is never substituted again.
     std::string fillTemplate(std::string text, Vars const& vars) {
-        for (auto const& [name, value] : vars) {
-            replaceAll(text, "{" + name + "}", value);
+        std::string out;
+        out.reserve(text.size() + 64);
+        size_t i = 0;
+        while (i < text.size()) {
+            if (text[i] == '{') {
+                size_t close = text.find('}', i + 1);
+                if (close != std::string::npos) {
+                    auto name = std::string_view(text).substr(i + 1, close - i - 1);
+                    bool found = false;
+                    for (auto const& [key, value] : vars) {
+                        if (key == name) {
+                            out += value;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) {
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            out += text[i++];
         }
-        return text;
+        return out;
     }
 }
 

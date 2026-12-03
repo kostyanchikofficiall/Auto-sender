@@ -49,6 +49,7 @@ namespace cfg {
     using Vars = std::vector<std::pair<std::string, std::string>>;
     // Replaces {name} placeholders with the given values.
     std::string fillTemplate(std::string text, Vars const& vars);
+    std::string hashtags(std::string const& text);
 
     template <class T>
     T setting(std::string_view key) {
