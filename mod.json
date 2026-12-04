@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v5.0.1",
+	"version": "v5.0.2",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {

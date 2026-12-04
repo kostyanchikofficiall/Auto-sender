@@ -623,7 +623,7 @@ void NotifierPopup::buildProgsTab() {
     auto menu = this->addMenu(tab);
 
     // column headers
-    for (float base : { 22.f, 238.f }) {
+    for (float base : { -6.f, 210.f }) {
         auto header = [&](char const* text, float x) {
             this->addLabel(tab, text, { base + x, HEIGHT - 72.f }, .3f, { .5f, .5f })->setColor({ 255, 200, 80 });
         };
@@ -636,7 +636,7 @@ void NotifierPopup::buildProgsTab() {
     tab->addChild(m_progRowsNode);
 
     // pager: [<]  Page [  ] / N  [>]  [Go]
-    float const pagerY = 104.f;
+    float const pagerY = 100.f;
     auto arrow = [&](bool right, float x, int step) {
         auto spr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
         spr->setScale(.4f);
@@ -651,13 +651,13 @@ void NotifierPopup::buildProgsTab() {
         item->setPosition({ x, pagerY });
         menu->addChild(item);
     };
-    arrow(false, 120.f, -1);
-    this->addLabel(tab, "Page", { 150.f, pagerY }, .38f, { .5f, .5f });
+    arrow(false, 150.f, -1);
+    this->addLabel(tab, "Page", { 182.f, pagerY }, .38f, { .5f, .5f });
     m_progPageInput = numberInput(1, 4, 46.f, [this](int value) { m_progGoto = value; });
-    m_progPageInput->setPosition({ 196.f, pagerY });
+    m_progPageInput->setPosition({ 226.f, pagerY });
     tab->addChild(m_progPageInput);
-    m_progPageLabel = this->addLabel(tab, "/ 1", { 228.f, pagerY }, .38f, { 0.f, .5f });
-    arrow(true, 290.f, 1);
+    m_progPageLabel = this->addLabel(tab, "/ 1", { 256.f, pagerY }, .38f, { 0.f, .5f });
+    arrow(true, 308.f, 1);
 
     auto go = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Go", "goldFont.fnt", "GJ_button_01.png", .5f),
@@ -667,12 +667,12 @@ void NotifierPopup::buildProgsTab() {
             this->rebuildProgsLater();
         }
     );
-    go->setPosition({ 335.f, pagerY });
+    go->setPosition({ 352.f, pagerY });
     menu->addChild(go);
 
     // add a new run
-    float const newY = 76.f;
-    this->addLabel(tab, "New", { 22.f, newY }, .35f)->setColor({ 120, 255, 120 });
+    float const newY = 62.f;
+    this->addLabel(tab, "New", { 26.f, newY }, .35f)->setColor({ 120, 255, 120 });
     auto newStart = numberInput(m_newStart, 3, 50.f, [this](int value) { m_newStart = value; });
     newStart->setPosition({ 82.f, newY });
     tab->addChild(newStart);
@@ -693,8 +693,7 @@ void NotifierPopup::buildProgsTab() {
     menu->addChild(add);
 
     // hide short runs from the list (so 0-1, 0-2, ... do not bury the real ones)
-    this->addLabel(tab, "Show runs from", { 330.f, newY + 10.f }, .3f, { 0.f, .5f });
-    this->addLabel(tab, "length (%)", { 330.f, newY - 2.f }, .3f, { 0.f, .5f });
+    this->addLabel(tab, "Hide runs shorter than (%)", { 322.f, newY + 13.f }, .3f, { 0.f, .5f });
     auto filter = numberInput(m_progFilter, 3, 46.f, [this](int value) {
         value = std::clamp(value, 0, 100);
         if (m_progFilter == value) return;
@@ -702,7 +701,7 @@ void NotifierPopup::buildProgsTab() {
         m_progPage = 0;
         this->rebuildProgsLater();
     });
-    filter->setPosition({ 420.f, newY });
+    filter->setPosition({ 352.f, newY - 6.f });
     tab->addChild(filter);
 
     this->buildProgRows();
@@ -740,8 +739,8 @@ void NotifierPopup::buildProgRows() {
 
     for (size_t k = first; k < last; k++) {
         size_t slot = k - first;
-        float base = slot / PROG_ROWS == 0 ? 22.f : 238.f;
-        float y = HEIGHT - 92.f - static_cast<float>(slot % PROG_ROWS) * 20.f;
+        float base = slot / PROG_ROWS == 0 ? -6.f : 210.f;
+        float y = HEIGHT - 92.f - static_cast<float>(slot % PROG_ROWS) * 19.f;
         size_t i = m_progView[k]; // index in m_progs
 
         auto field = [&](int value, int maxChars, float width, float x, int history::Entry::* member) {
@@ -777,7 +776,7 @@ void NotifierPopup::buildProgRows() {
         this->addLabel(
             m_progRowsNode,
             m_progs.empty() ? "No recorded runs for this level yet. Add one below."
-                            : "No runs of this length - lower \"Show runs from length\".",
+                            : "No runs of this length - lower \"Hide runs shorter than\".",
             { 30.f, HEIGHT - 100.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
         )->setColor({ 200, 200, 200 });
     }

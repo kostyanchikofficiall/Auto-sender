@@ -1,3 +1,6 @@
+# v5.0.2
+- Progs tab layout fixed: columns are centered (the delete buttons no longer touch the window edge), the "Go" button and the filter no longer overlap, rows and the pager have more room
+
 # v5.0.1
 - Fix: **playtime was never counted** (the per-frame hook was attached to a function that PlayLayer does not have). Now it ticks every frame while you play (not in pause, not on the end screen)
 - Fix: the Settings tab content was drawn in the wrong place (outside the window)
