@@ -3,6 +3,7 @@
 #include "NotifierPopup.hpp"
 #include "Notify.hpp"
 #include "Stats.hpp"
+#include "Today.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EndLevelLayer.hpp>
@@ -208,7 +209,16 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         while (tagStart < tags.size() && std::isspace(static_cast<unsigned char>(tags[tagStart]))) tagStart++;
         tags.erase(0, tagStart);
 
+        // "25%+ x3": runs from 0% of this session that reached the configured percents
+        std::string thresholdsText;
+        if (startInt == 0) {
+            auto thresholds = today::parseThresholds(cfg::setting<std::string>("thresholds"));
+            thresholdsText = today::thresholdLine(history::sessionRuns(key), thresholds, endInt);
+        }
+        bool thresholdsInTemplate = templ.find("{thresholds}") != std::string::npos;
+
         auto caption = cfg::fillTemplate(templ, {
+            { "thresholds", thresholdsText },
             { "player", cfg::playerName() },
             { "level", std::string(m_level->m_levelName) },
             { "percent", endText },
@@ -229,6 +239,8 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             { "runs", runsText },
             { "progcount", std::to_string(progCount) },
         });
+
+        if (!thresholdsText.empty() && !thresholdsInTemplate) caption += "\n" + thresholdsText;
 
         // hashtags go last; the text is shortened first so they are never cut off
         if (!tags.empty()) {

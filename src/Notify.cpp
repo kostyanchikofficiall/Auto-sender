@@ -20,19 +20,21 @@ using namespace geode::prelude;
 using cfg::Service;
 
 namespace {
-    constexpr size_t MAX_QUEUE = 12;         // pending uploads (all services)
+    constexpr size_t MAX_QUEUE = 60;         // pending uploads (all services)
     constexpr int MAX_ENCODING = 2;          // screenshots being encoded at once
     constexpr int MAX_WIDTH = 1920;          // screenshots are downscaled above this width
     constexpr int JPEG_QUALITY = 88;
     constexpr size_t PHOTO_LIMIT = 8 * 1024 * 1024; // Discord's default upload limit is 10 MB
     constexpr size_t TELEGRAM_CAPTION_LIMIT = 1024;
     constexpr size_t DISCORD_CAPTION_LIMIT = 2000;
+    constexpr size_t TELEGRAM_TEXT_LIMIT = 4000;
     constexpr char const* DISCORD_UA = "DiscordBot (https://github.com/geode-sdk/geode, 1.0)";
 
     struct Job {
         std::shared_ptr<ByteVector> jpeg; // shared between services
         std::string caption;
         Service service;
+        std::string chat; // one channel
     };
 
     std::deque<Job> s_queue;
@@ -104,7 +106,7 @@ namespace {
 
         // credentials may have been cleared while the job was waiting
         auto token = cfg::token(job.service);
-        auto chat = cfg::chatID(job.service);
+        auto const& chat = job.chat;
         if (token.empty() || chat.empty()) {
             sendNext();
             return;
@@ -152,11 +154,13 @@ namespace {
         }
         auto shared = std::make_shared<ByteVector>(std::move(jpeg));
         for (auto service : services) {
-            if (s_queue.size() >= MAX_QUEUE) {
-                log::warn("Upload queue is full, screenshot dropped");
-                break;
+            for (auto const& chat : cfg::chatIDs(service)) {
+                if (s_queue.size() >= MAX_QUEUE) {
+                    log::warn("Upload queue is full, screenshot dropped");
+                    break;
+                }
+                s_queue.push_back({ shared, caption, service, chat });
             }
-            s_queue.push_back({ shared, caption, service });
         }
         sendNext();
     }
@@ -270,35 +274,128 @@ namespace notify {
         }).detach();
     }
 
-    void sendTest(Service service, std::string token, std::string chatID, Function<void(bool, std::string)> callback) {
-        if (token.empty() || chatID.empty()) {
+    void sendTest(Service service, std::string token, std::string chatText, Function<void(bool, std::string)> callback) {
+        auto chats = cfg::splitChats(chatText);
+        if (token.empty() || chats.empty()) {
             callback(false, token.empty() ? "Bot token is missing" : "Channel is missing");
             return;
         }
 
-        auto req = web::WebRequest();
-        req.timeout(asp::Duration::fromSecsF32(20.f));
+        struct Pending {
+            int left = 0;
+            bool ok = true;
+            std::string error;
+            Function<void(bool, std::string)> callback;
+        };
+        auto pending = std::make_shared<Pending>();
+        pending->left = static_cast<int>(chats.size());
+        pending->callback = std::move(callback);
 
-        std::string url;
-        if (service == Service::Telegram) {
-            req.bodyJSON(matjson::makeObject({
-                { "chat_id", chatID },
-                { "text", "Telegram Death Notifier is connected." },
-            }));
-            url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
+        for (auto const& chatID : chats) {
+            auto req = web::WebRequest();
+            req.timeout(asp::Duration::fromSecsF32(20.f));
+
+            std::string url;
+            if (service == Service::Telegram) {
+                req.bodyJSON(matjson::makeObject({
+                    { "chat_id", chatID },
+                    { "text", "Telegram Death Notifier is connected." },
+                }));
+                url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
+            }
+            else {
+                req.bodyJSON(matjson::makeObject({
+                    { "content", "Death Notifier is connected." },
+                }));
+                req.header("Authorization", "Bot " + token);
+                req.userAgent(DISCORD_UA);
+                url = fmt::format("https://discord.com/api/v10/channels/{}/messages", chatID);
+            }
+
+            async::spawn(req.post(url), [pending, chatID](web::WebResponse res) {
+                if (!res.ok() && pending->ok) {
+                    pending->ok = false;
+                    pending->error = fmt::format("{}: {}", chatID, describeError(res));
+                }
+                if (--pending->left == 0) pending->callback(pending->ok, pending->error);
+            });
         }
-        else {
-            req.bodyJSON(matjson::makeObject({
-                { "content", "Death Notifier is connected." },
-            }));
-            req.header("Authorization", "Bot " + token);
-            req.userAgent(DISCORD_UA);
-            url = fmt::format("https://discord.com/api/v10/channels/{}/messages", chatID);
+    }
+
+    std::string escapeHtml(std::string const& text) {
+        std::string out;
+        out.reserve(text.size());
+        for (char c : text) {
+            switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                default: out += c;
+            }
+        }
+        return out;
+    }
+
+    void sendText(std::string telegramHtml, std::string discordText, Function<void(bool, std::string)> callback) {
+        std::vector<Service> services;
+        for (auto service : { Service::Telegram, Service::Discord }) {
+            if (cfg::serviceReady(service)) services.push_back(service);
+        }
+        if (services.empty()) {
+            callback(false, "No service is set up (Services tab)");
+            return;
         }
 
-        async::spawn(req.post(url), [callback = std::move(callback)](web::WebResponse res) mutable {
-            if (res.ok()) callback(true, "");
-            else callback(false, describeError(res));
-        });
+        struct Pending {
+            int left = 0;
+            bool ok = true;
+            std::string error;
+            Function<void(bool, std::string)> callback;
+        };
+        auto pending = std::make_shared<Pending>();
+        std::vector<std::pair<Service, std::string>> targets;
+        for (auto service : services) {
+            for (auto const& chat : cfg::chatIDs(service)) targets.emplace_back(service, chat);
+        }
+        pending->left = static_cast<int>(targets.size());
+        pending->callback = std::move(callback);
+
+        for (auto const& [service, chat] : targets) {
+            auto token = cfg::token(service);
+            auto req = web::WebRequest();
+            req.timeout(asp::Duration::fromSecsF32(20.f));
+
+            std::string url;
+            if (service == Service::Telegram) {
+                // cut at a line end so a tag is never left open
+                auto text = trimText(telegramHtml, TELEGRAM_TEXT_LIMIT);
+                if (text.size() < telegramHtml.size()) {
+                    auto nl = text.rfind('\n');
+                    if (nl != std::string::npos) text.resize(nl);
+                }
+                req.bodyJSON(matjson::makeObject({
+                    { "chat_id", chat },
+                    { "text", text },
+                    { "parse_mode", "HTML" },
+                }));
+                url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
+            }
+            else {
+                req.bodyJSON(matjson::makeObject({
+                    { "content", trimText(discordText, DISCORD_CAPTION_LIMIT) },
+                }));
+                req.header("Authorization", "Bot " + token);
+                req.userAgent(DISCORD_UA);
+                url = fmt::format("https://discord.com/api/v10/channels/{}/messages", chat);
+            }
+
+            async::spawn(req.post(url), [pending, service, chat](web::WebResponse res) {
+                if (!res.ok() && pending->ok) {
+                    pending->ok = false;
+                    pending->error = fmt::format("{} {}: {}", serviceName(service), chat, describeError(res));
+                }
+                if (--pending->left == 0) pending->callback(pending->ok, pending->error);
+            });
+        }
     }
 }

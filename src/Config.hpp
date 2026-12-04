@@ -35,6 +35,9 @@ namespace cfg {
     std::string token(Service service);
     void setToken(Service service, std::string const& token);
     std::string chatID(Service service);
+    // The channel field may hold several channels separated by commas, spaces or semicolons.
+    std::vector<std::string> splitChats(std::string const& text);
+    std::vector<std::string> chatIDs(Service service);
     void setChatID(Service service, std::string const& id);
     bool serviceEnabled(Service service);
     void setServiceEnabled(Service service, bool enabled);

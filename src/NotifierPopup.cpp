@@ -2,27 +2,29 @@
 #include "History.hpp"
 #include "Notify.hpp"
 #include "Stats.hpp"
+#include "Today.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 
+#include <cctype>
 #include <tuple>
 
 using namespace geode::prelude;
 using cfg::Service;
 
 namespace {
-    constexpr float WIDTH = 380.f;
-    constexpr float HEIGHT = 290.f;
+    constexpr float WIDTH = 460.f;
+    constexpr float HEIGHT = 300.f;
     constexpr size_t ROWS_PER_PAGE = 4;
     constexpr size_t PROG_ROWS_PER_PAGE = 4;
     constexpr char const* TOKEN_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
     constexpr char const* TELEGRAM_CHAT_FILTER =
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-";
-    constexpr char const* DISCORD_CHAT_FILTER = "0123456789";
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-, ;";
+    constexpr char const* DISCORD_CHAT_FILTER = "0123456789, ;";
 
     int parsePercent(std::string const& text) {
         return std::clamp(utils::numFromString<int>(text).unwrapOr(0), 0, 100);
@@ -81,6 +83,9 @@ bool NotifierPopup::init(PlayLayer* layer) {
         m_chat[i] = cfg::chatID(service);
         m_on[i] = cfg::serviceEnabled(service);
     }
+    m_levelName = std::string(layer->m_level->m_levelName);
+    m_thresholds = cfg::setting<std::string>("thresholds");
+    m_todayMin = static_cast<int>(cfg::setting<int64_t>("today-min-length"));
     m_nickname = cfg::setting<std::string>("nickname");
     m_hashtag = cfg::setting<std::string>("hashtag");
     m_showAttempts = cfg::setting<bool>("show-attempts");
@@ -106,13 +111,13 @@ bool NotifierPopup::init(PlayLayer* layer) {
 
     // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[6] = { "Runs", "TG", "Discord", "Extra", "Stats", "Progs" };
+    char const* names[6] = { "Runs", "Services", "Extra", "Stats", "Progs", "Today" };
     for (size_t i = 0; i < 6; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create(names[i], 56, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .45f),
+            ButtonSprite::create(names[i], 64, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .5f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.5f) * 60.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.5f) * 72.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
@@ -134,11 +139,11 @@ bool NotifierPopup::init(PlayLayer* layer) {
     }
 
     this->buildRunsTab();
-    this->buildServiceTab(Service::Telegram);
-    this->buildServiceTab(Service::Discord);
+    this->buildServicesTab();
     this->buildExtraTab();
     this->buildStatsTab();
     this->buildProgsTab();
+    this->buildTodayTab();
 
     // open the service tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
@@ -354,98 +359,184 @@ void NotifierPopup::updateModeVisibility() {
     m_startPosNode->setPositionX(m_config.runMode ? 10000.f : 0.f);
 }
 
-void NotifierPopup::buildServiceTab(Service service) {
-    auto tab = m_tabs[service == Service::Telegram ? 1 : 2];
-    auto i = index(service);
-    bool telegram = service == Service::Telegram;
-    float left = 30.f;
-
+void NotifierPopup::buildServicesTab() {
+    auto tab = m_tabs[1];
     auto menu = this->addMenu(tab);
 
-    auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this, i](CCMenuItemToggler* t) {
-        m_on[i] = !t->isToggled();
-        this->markDirty();
-    });
-    enabled->toggle(m_on[i]);
-    enabled->setPosition({ left, HEIGHT - 76.f });
-    menu->addChild(enabled);
-    this->addLabel(tab, fmt::format("Send to {}", serviceTitle(service)), { left + 18.f, HEIGHT - 76.f }, .4f);
+    for (auto service : { Service::Telegram, Service::Discord }) {
+        auto i = index(service);
+        bool telegram = service == Service::Telegram;
+        float cx = telegram ? WIDTH * .25f + 2.f : WIDTH * .75f - 2.f;
+        float left = cx - 100.f;
 
-    this->addLabel(tab, "Bot token", { left, HEIGHT - 106.f }, .4f);
-    auto tokenInput = TextInput::create(210.f, "Bot token (always hidden)");
-    tokenInput->setFilter(TOKEN_FILTER);
-    tokenInput->setPasswordMode(true);
-    tokenInput->setScale(.8f);
-    tokenInput->setString(m_token[i]);
-    tokenInput->setPosition({ WIDTH - 110.f, HEIGHT - 106.f });
-    tokenInput->setCallback([this, i](std::string const& text) {
-        if (m_token[i] == text) return;
-        m_token[i] = text;
-        this->markDirty();
-    });
-    tab->addChild(tokenInput);
-    m_tokenInput[i] = tokenInput;
-
-    this->addLabel(tab, telegram ? "Channel" : "Channel ID", { left, HEIGHT - 134.f }, .4f);
-    auto chatInput = TextInput::create(210.f, telegram ? "@name or -100..." : "Channel ID (numbers)");
-    chatInput->setFilter(telegram ? TELEGRAM_CHAT_FILTER : DISCORD_CHAT_FILTER);
-    chatInput->setScale(.8f);
-    chatInput->setString(m_chat[i]);
-    chatInput->setPosition({ WIDTH - 110.f, HEIGHT - 134.f });
-    chatInput->setCallback([this, i](std::string const& text) {
-        if (m_chat[i] == text) return;
-        m_chat[i] = text;
-        this->markDirty();
-    });
-    tab->addChild(chatInput);
-    m_chatInput[i] = chatInput;
-
-    auto clear = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Clear token", "bigFont.fnt", "GJ_button_06.png", .45f),
-        [this, i](auto) {
-            m_token[i].clear();
-            m_tokenInput[i]->setString("");
+        auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this, i](CCMenuItemToggler* t) {
+            m_on[i] = !t->isToggled();
             this->markDirty();
-            this->setStatus("Token cleared - press Save to apply", { 255, 200, 80 });
-        }
-    );
-    clear->setPosition({ WIDTH / 2 - 60.f, HEIGHT - 166.f });
-    menu->addChild(clear);
+        });
+        enabled->toggle(m_on[i]);
+        enabled->setPosition({ left + 10.f, HEIGHT - 78.f });
+        menu->addChild(enabled);
+        this->addLabel(tab, fmt::format("Send to {}", serviceTitle(service)), { left + 30.f, HEIGHT - 78.f }, .45f)
+            ->setColor({ 255, 200, 80 });
 
-    auto test = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Send test", "bigFont.fnt", "GJ_button_02.png", .45f),
-        [this, service, i](auto) {
-            this->setStatus("Sending test message...", { 255, 255, 255 });
-            notify::sendTest(service, m_token[i], m_chat[i], [self = Ref(this)](bool ok, std::string error) {
-                if (ok) self->setStatus("Test message sent!", { 120, 255, 120 });
-                else self->setStatus(error, { 255, 110, 110 });
-            });
-        }
-    );
-    test->setPosition({ WIDTH / 2 + 60.f, HEIGHT - 166.f });
-    menu->addChild(test);
+        this->addLabel(tab, "Bot token", { left, HEIGHT - 104.f }, .4f);
+        auto tokenInput = TextInput::create(250.f, "Bot token (always hidden)");
+        tokenInput->setFilter(TOKEN_FILTER);
+        tokenInput->setPasswordMode(true);
+        tokenInput->setScale(.8f);
+        tokenInput->setString(m_token[i]);
+        tokenInput->setPosition({ cx, HEIGHT - 124.f });
+        tokenInput->setCallback([this, i](std::string const& text) {
+            if (m_token[i] == text) return;
+            m_token[i] = text;
+            this->markDirty();
+        });
+        tab->addChild(tokenInput);
+        m_tokenInput[i] = tokenInput;
 
-    std::array<char const*, 3> help = telegram
-        ? std::array<char const*, 3>{
-            "1. Create a bot with @BotFather and copy its token.",
-            "2. Add the bot to your channel as an admin.",
-            "3. Paste the token and channel, press Send test, then Save.",
-        }
-        : std::array<char const*, 3>{
-            "1. Create a bot in the Discord Developer Portal, copy its token.",
-            "2. Invite it to your server (Send Messages + Attach Files).",
-            "3. Enable Developer Mode, copy the channel ID, press Send test.",
-        };
-    for (size_t line = 0; line < help.size(); line++) {
-        this->addLabel(
-            tab, help[line], { left, HEIGHT - 196.f - static_cast<float>(line) * 14.f }, .55f,
-            { 0.f, .5f }, "chatFont.fnt"
+        this->addLabel(tab, telegram ? "Channels (several: comma)" : "Channel IDs (several: comma)", { left, HEIGHT - 150.f }, .4f);
+        auto chatInput = TextInput::create(250.f, telegram ? "@one, @two, -100..." : "id1, id2");
+        chatInput->setFilter(telegram ? TELEGRAM_CHAT_FILTER : DISCORD_CHAT_FILTER);
+        chatInput->setScale(.8f);
+        chatInput->setString(m_chat[i]);
+        chatInput->setPosition({ cx, HEIGHT - 170.f });
+        chatInput->setCallback([this, i](std::string const& text) {
+            if (m_chat[i] == text) return;
+            m_chat[i] = text;
+            this->markDirty();
+        });
+        tab->addChild(chatInput);
+        m_chatInput[i] = chatInput;
+
+        auto clear = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Clear token", "bigFont.fnt", "GJ_button_06.png", .45f),
+            [this, i](auto) {
+                m_token[i].clear();
+                m_tokenInput[i]->setString("");
+                this->markDirty();
+                this->setStatus("Token cleared - press Save to apply", { 255, 200, 80 });
+            }
         );
+        clear->setPosition({ cx - 52.f, HEIGHT - 202.f });
+        menu->addChild(clear);
+
+        auto test = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Send test", "bigFont.fnt", "GJ_button_02.png", .45f),
+            [this, service, i](auto) {
+                this->setStatus("Sending test message...", { 255, 255, 255 });
+                notify::sendTest(service, m_token[i], m_chat[i], [self = Ref(this)](bool ok, std::string error) {
+                    if (ok) self->setStatus("Test message sent!", { 120, 255, 120 });
+                    else self->setStatus(error, { 255, 110, 110 });
+                });
+            }
+        );
+        test->setPosition({ cx + 52.f, HEIGHT - 202.f });
+        menu->addChild(test);
+
+        std::array<char const*, 2> help = telegram
+            ? std::array<char const*, 2>{
+                "BotFather -> token. Add the bot to",
+                "the channel as admin, paste both.",
+            }
+            : std::array<char const*, 2>{
+                "Dev Portal -> bot token. Invite it with",
+                "Send Messages + Attach Files.",
+            };
+        for (size_t line = 0; line < help.size(); line++) {
+            this->addLabel(
+                tab, help[line], { left, HEIGHT - 228.f - static_cast<float>(line) * 12.f }, .5f,
+                { 0.f, .5f }, "chatFont.fnt"
+            )->setColor({ 200, 200, 200 });
+        }
     }
 }
 
+void NotifierPopup::buildTodayTab() {
+    auto tab = m_tabs[5];
+    auto menu = this->addMenu(tab);
+    float left = 30.f;
+
+    this->addLabel(tab, "Runs of this session", { left, HEIGHT - 76.f }, .45f)->setColor({ 255, 200, 80 });
+
+    this->addLabel(tab, "Minimum run length (%)", { left, HEIGHT - 102.f }, .4f);
+    auto minInput = percentInput(m_todayMin, [this](int value) {
+        if (m_todayMin == value) return;
+        m_todayMin = value;
+        this->markDirty();
+    });
+    minInput->setPosition({ WIDTH - 60.f, HEIGHT - 102.f });
+    tab->addChild(minInput);
+    this->addLabel(
+        tab, "Shorter runs are left out of the list (10-82 is 72% long).", { left, HEIGHT - 120.f }, .5f,
+        { 0.f, .5f }, "chatFont.fnt"
+    )->setColor({ 200, 200, 200 });
+
+    this->addLabel(tab, "Counters: 25%+ xN", { left, HEIGHT - 146.f }, .4f);
+    auto thresholds = TextInput::create(180.f, "25, 50, 75 (empty = off)");
+    thresholds->setFilter("0123456789, ");
+    thresholds->setMaxCharCount(40);
+    thresholds->setScale(.8f);
+    thresholds->setString(m_thresholds);
+    thresholds->setPosition({ WIDTH - 110.f, HEIGHT - 146.f });
+    thresholds->setCallback([this](std::string const& text) {
+        if (m_thresholds == text) return;
+        m_thresholds = text;
+        this->markDirty();
+    });
+    tab->addChild(thresholds);
+    this->addLabel(
+        tab, "Reaching a percent from 0% adds e.g. \"25%+ x3\".", { left, HEIGHT - 164.f },
+        .5f, { 0.f, .5f }, "chatFont.fnt"
+    )->setColor({ 200, 200, 200 });
+
+    auto send = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Send today's runs", "goldFont.fnt", "GJ_button_01.png", .7f),
+        [this](auto) { this->sendToday(); }
+    );
+    send->setPosition({ WIDTH / 2, HEIGHT - 206.f });
+    menu->addChild(send);
+    this->addLabel(
+        tab, "Sends this level's runs since launch (no screenshot).",
+        { WIDTH / 2, HEIGHT - 232.f }, .5f, { .5f, .5f }, "chatFont.fnt"
+    )->setColor({ 200, 200, 200 });
+}
+
+void NotifierPopup::sendToday() {
+    auto runs = history::sessionRuns(m_key);
+    int minLength = std::clamp(m_todayMin, 0, 100);
+
+    auto body = [&](today::Style style) { return today::format(runs, minLength, style); };
+    if (body(today::Style::Plain).empty()) {
+        this->setStatus(fmt::format("No runs of {}%+ length this session yet", minLength), { 255, 200, 80 });
+        return;
+    }
+
+    auto header = [&](bool html) {
+        auto text = cfg::fillTemplate(cfg::setting<std::string>("text-today"), {
+            { "player", cfg::playerName() },
+            { "level", m_levelName },
+        });
+        return html ? notify::escapeHtml(text) : text;
+    };
+    auto telegram = header(true) + "\n" + body(today::Style::Telegram);
+    auto discord = header(false) + "\n" + body(today::Style::Discord);
+
+    auto hashtag = cfg::setting<std::string>("hashtag");
+    while (!hashtag.empty() && std::isspace(static_cast<unsigned char>(hashtag.back()))) hashtag.pop_back();
+    if (!hashtag.empty()) {
+        telegram += "\n\n" + notify::escapeHtml(hashtag);
+        discord += "\n\n" + hashtag;
+    }
+
+    this->setStatus("Sending today's runs...", { 255, 255, 255 });
+    notify::sendText(std::move(telegram), std::move(discord), [self = Ref(this)](bool ok, std::string error) {
+        if (ok) self->setStatus("Today's runs sent!", { 120, 255, 120 });
+        else self->setStatus(error, { 255, 110, 110 });
+    });
+}
+
 void NotifierPopup::buildExtraTab() {
-    auto tab = m_tabs[3];
+    auto tab = m_tabs[2];
     auto menu = this->addMenu(tab);
     float left = 30.f;
 
@@ -545,7 +636,7 @@ void NotifierPopup::refreshInfo() {
 }
 
 void NotifierPopup::buildStatsTab() {
-    auto tab = m_tabs[4];
+    auto tab = m_tabs[3];
     auto menu = this->addMenu(tab);
     float left = 30.f;
 
@@ -603,7 +694,7 @@ void NotifierPopup::buildStatsTab() {
 }
 
 void NotifierPopup::buildProgsTab() {
-    auto tab = m_tabs[5];
+    auto tab = m_tabs[4];
     auto menu = this->addMenu(tab);
 
     auto header = [&](char const* text, float x) {
@@ -821,6 +912,10 @@ bool NotifierPopup::save() {
     auto mod = Mod::get();
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
+    m_todayMin = std::clamp(m_todayMin, 0, 100);
+    m_thresholds = today::joinThresholds(today::parseThresholds(m_thresholds));
+    mod->setSettingValue<int64_t>("today-min-length", m_todayMin);
+    mod->setSettingValue<std::string>("thresholds", m_thresholds);
     mod->setSettingValue<std::string>("nickname", m_nickname);
     mod->setSettingValue<std::string>("hashtag", m_hashtag);
     mod->setSettingValue<bool>("show-attempts", m_showAttempts);

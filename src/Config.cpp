@@ -102,6 +102,25 @@ namespace cfg {
         Mod::get()->setSavedValue<std::string>(service == Service::Telegram ? "bot-token" : "discord-token", value);
     }
 
+    std::vector<std::string> splitChats(std::string const& text) {
+        std::vector<std::string> out;
+        std::string cur;
+        auto flush = [&] {
+            if (!cur.empty() && std::find(out.begin(), out.end(), cur) == out.end()) out.push_back(cur);
+            cur.clear();
+        };
+        for (char c : text) {
+            if (c == ',' || c == ';' || std::isspace(static_cast<unsigned char>(c))) flush();
+            else cur += c;
+        }
+        flush();
+        return out;
+    }
+
+    std::vector<std::string> chatIDs(Service service) {
+        return splitChats(chatID(service));
+    }
+
     std::string chatID(Service service) {
         if (service == Service::Telegram) return setting<std::string>("chat-id");
         return savedOr<std::string>("discord-channel", "");

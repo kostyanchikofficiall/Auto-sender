@@ -27,6 +27,9 @@ namespace history {
     // All recorded runs of the level (all time), sorted by start, then end.
     std::vector<Entry> list(std::string const& levelKey);
 
+    // Runs recorded since the game was launched (this session), sorted by start, then end.
+    std::vector<Entry> sessionRuns(std::string const& levelKey);
+
     // Replaces the run history of the level. Invalid rows (not 0 <= start < end <= 100,
     // or count <= 0) are dropped, equal runs are merged. Session counters are trimmed to match.
     void replace(std::string const& levelKey, std::vector<Entry> const& entries);

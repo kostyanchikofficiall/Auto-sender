@@ -46,6 +46,16 @@ namespace history {
         return out;
     }
 
+    std::vector<Entry> sessionRuns(std::string const& levelKey) {
+        std::vector<Entry> out;
+        auto it = s_session.find(levelKey);
+        if (it == s_session.end()) return out;
+        for (auto const& [run, count] : it->second) {
+            if (count > 0) out.push_back({ run.first, run.second, count });
+        }
+        return out;
+    }
+
     void replace(std::string const& levelKey, std::vector<Entry> const& entries) {
         chain::History all;
         for (auto const& e : entries) {

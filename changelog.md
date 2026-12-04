@@ -1,3 +1,11 @@
+# v4.0.0
+- **Today tab**: the "Send today's runs" button sends one text message (Telegram and Discord) with all runs of this level since the game was launched, grouped by start ("From 0", "From 10%", ...). The best run of each group is underlined. Runs shorter than the minimum length (default 5%) are left out, so 17-18 x102 does not clutter the list
+- **Counters**: write percents (e.g. `25, 50, 75`) and every post gets a line like `25%+ x3` = how many runs from 0% reached 25% or more this session. Only the percents that the current run reached are shown
+- Telegram and Discord are now one **Services** tab, side by side
+- **Several channels**: in the Services tab (or settings) write several channels separated by commas - `@one, @two, -100123...`. Screenshots, today's runs and the test message go to every one of them (Discord too: `id1, id2`)
+- The mod window is wider (460 px) with larger tab buttons
+- New settings: `thresholds`, `today-min-length`, `text-today` (header of the list)
+
 # v3.0.1
 - New: hashtag. One hashtag that you type yourself (Extra tab of the mod window or mod settings). It is added on the last line of every post, exactly as typed. Empty = nothing.
 - Fix: message texts from older versions were kept in saved settings, so new stats (`{statsText}`) never appeared. The text settings were renamed (`text-*`), so the new defaults apply.

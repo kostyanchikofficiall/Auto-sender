@@ -11,10 +11,11 @@
 
 // Pause-menu popup with six tabs:
 //  - Runs: per-level settings (enabled, mode, thresholds per start position)
-//  - Telegram / Discord: bot token (hidden), channel, on/off, test message
+//  - Services: Telegram and Discord side by side (bot token (hidden), channel, on/off, test message)
 //  - Extra: nickname, what the messages show, prog limits
 //  - Stats: attempts from an old copy, starting playtime, playtime / session options
 //  - Progs: editor of the recorded runs of this level (add / change / delete)
+//  - Today: send the runs of this session, minimum length, "25%+ xN" counters
 class NotifierPopup : public geode::Popup {
 public:
     static NotifierPopup* create(PlayLayer* layer);
@@ -25,7 +26,9 @@ protected:
 
     void showTab(size_t tab);
     void buildRunsTab();
-    void buildServiceTab(cfg::Service service);
+    void buildServicesTab();
+    void buildTodayTab();
+    void sendToday();
     void buildExtraTab();
     void buildStatsTab();
     void buildProgsTab();
@@ -56,6 +59,9 @@ protected:
     std::array<bool, 2> m_on{};
     std::string m_nickname;
     std::string m_hashtag;
+    std::string m_levelName;
+    std::string m_thresholds;
+    int m_todayMin = 5;
     bool m_showAttempts = true;
     bool m_showSession = true;
     bool m_showTotal = true;
