@@ -204,6 +204,7 @@ namespace stats {
         if (value < 0) value = 0;
         int64_t hours = value / 3600;
         int64_t minutes = (value % 3600) / 60;
+        if (value < 60) return fmt::format("{}s", value);
         if (hours > 0) return fmt::format("{}h {:02}m", hours, minutes);
         return fmt::format("{}m", minutes);
     }

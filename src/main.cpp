@@ -63,8 +63,10 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         s_pendingComplete.reset();
     }
 
-    void update(float dt) {
-        PlayLayer::update(dt);
+    // NOTE: PlayLayer has no update() of its own in the bindings, an override of it would never be
+    // called. postUpdate() runs every frame.
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
         auto fields = m_fields.self();
         if (!fields->statsEntered) return;
         // playtime counts only while you are actually playing: not in the pause menu,

@@ -190,7 +190,7 @@ void NotifierPopup::buildSettingsTab() {
     constexpr float W = SCROLL_W - 16.f; // room for the scrollbar
 
     m_scroll = ScrollLayer::create(CCSize{ SCROLL_W, SCROLL_H });
-    m_scroll->setPosition({ 26.f, 60.f });
+    m_scroll->setPosition({ 26.f + SCROLL_W / 2.f, 60.f + SCROLL_H / 2.f }); // anchored at the center
     tab->addChild(m_scroll);
 
     std::vector<CCNode*> rows;

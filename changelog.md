@@ -1,3 +1,8 @@
+# v5.0.1
+- Fix: **playtime was never counted** (the per-frame hook was attached to a function that PlayLayer does not have). Now it ticks every frame while you play (not in pause, not on the end screen)
+- Fix: the Settings tab content was drawn in the wrong place (outside the window)
+- Times under a minute are shown in seconds ("45s")
+
 # v5.0.0
 - The window now has **3 tabs**: **Settings**, **Services**, **Progs**. Runs, Extra, Stats and Today were merged into one scrolling Settings tab with sections (Runs, Messages, Attempts and playtime, Runs of this session). Start positions are a plain list now - no more paging
 - **Progs editor** rebuilt: two columns with 10 runs per page, a **page box + Go** button to jump to any page, and a **"Show runs from length"** filter that hides short runs (0-1, 0-2, ...) from the list
