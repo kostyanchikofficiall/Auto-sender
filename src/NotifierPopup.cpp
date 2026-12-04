@@ -10,6 +10,9 @@
 #include <Geode/binding/PlayLayer.hpp>
 
 #include <cctype>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/Scrollbar.hpp>
+
 #include <tuple>
 
 using namespace geode::prelude;
@@ -18,8 +21,8 @@ using cfg::Service;
 namespace {
     constexpr float WIDTH = 460.f;
     constexpr float HEIGHT = 300.f;
-    constexpr size_t ROWS_PER_PAGE = 4;
-    constexpr size_t PROG_ROWS_PER_PAGE = 4;
+    constexpr size_t PROG_ROWS = 5;      // rows per column
+    constexpr size_t PROG_PER_PAGE = 10; // two columns
     constexpr char const* TOKEN_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
     constexpr char const* TELEGRAM_CHAT_FILTER =
@@ -111,13 +114,13 @@ bool NotifierPopup::init(PlayLayer* layer) {
 
     // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[6] = { "Runs", "Services", "Extra", "Stats", "Progs", "Today" };
-    for (size_t i = 0; i < 6; i++) {
+    char const* names[3] = { "Settings", "Services", "Progs" };
+    for (size_t i = 0; i < 3; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create(names[i], 64, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .5f),
+            ButtonSprite::create(names[i], 90, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .55f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 2.5f) * 72.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.f) * 104.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
@@ -138,17 +141,13 @@ bool NotifierPopup::init(PlayLayer* layer) {
         m_mainLayer->addChild(tab);
     }
 
-    this->buildRunsTab();
+    this->buildSettingsTab();
     this->buildServicesTab();
-    this->buildExtraTab();
-    this->buildStatsTab();
     this->buildProgsTab();
-    this->buildTodayTab();
 
-    // open the service tab first if nothing is set up yet
+    // open the Services tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
-    size_t first = anyReady ? 0 : 1;
-    this->showTab(first);
+    this->showTab(anyReady ? 0 : 1);
     return true;
 }
 
@@ -183,180 +182,301 @@ void NotifierPopup::showTab(size_t tab) {
     }
 }
 
-void NotifierPopup::buildRunsTab() {
+void NotifierPopup::buildSettingsTab() {
     auto tab = m_tabs[0];
-    auto menu = this->addMenu(tab);
-    float left = 30.f;
 
-    auto enabled = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
-        // the callback fires before the toggler flips
-        m_config.enabled = !t->isToggled();
-        this->markDirty();
-    });
-    enabled->toggle(m_config.enabled);
-    enabled->setPosition({ left, HEIGHT - 74.f });
-    menu->addChild(enabled);
-    this->addLabel(tab, "Enabled for this level", { left + 18.f, HEIGHT - 74.f }, .4f);
+    constexpr float SCROLL_W = WIDTH - 52.f;
+    constexpr float SCROLL_H = HEIGHT - 128.f;
+    constexpr float W = SCROLL_W - 16.f; // room for the scrollbar
 
-    auto mode = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [this](CCMenuItemToggler* t) {
-        m_config.runMode = !t->isToggled();
-        this->markDirty();
-        this->updateModeVisibility();
-    });
-    mode->toggle(m_config.runMode);
-    mode->setPosition({ left, HEIGHT - 97.f });
-    menu->addChild(mode);
-    this->addLabel(tab, "Mode: minimum run progress", { left + 18.f, HEIGHT - 97.f }, .4f);
-    this->addLabel(
-        tab, "(off = Start positions mode)", { left + 18.f, HEIGHT - 111.f }, .5f,
-        { 0.f, .5f }, "chatFont.fnt"
-    )->setColor({ 200, 200, 200 });
+    m_scroll = ScrollLayer::create(CCSize{ SCROLL_W, SCROLL_H });
+    m_scroll->setPosition({ 26.f, 60.f });
+    tab->addChild(m_scroll);
 
-    // reset run history of this level
-    m_resetButton = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Reset runs", "bigFont.fnt", "GJ_button_06.png", .5f),
-        [this](auto) {
-            createQuickPopup(
-                "Reset runs", "Forget all recorded runs and counters (x2, x19) of this level?",
-                "Cancel", "Reset",
-                [self = Ref(this)](FLAlertLayer*, bool reset) {
-                    if (!reset) return;
-                    history::reset(self->m_key);
-                    self->setStatus("Runs of this level were reset", { 120, 255, 120 });
-                }
-            );
+    std::vector<CCNode*> rows;
+
+    auto newRow = [&](float height) {
+        auto row = CCNode::create();
+        row->setAnchorPoint({ 0.f, 0.f });
+        row->setContentSize({ W, height });
+        rows.push_back(row);
+        return row;
+    };
+    auto rowMenu = [&](CCNode* row) {
+        auto menu = CCMenu::create();
+        menu->ignoreAnchorPointForPosition(true);
+        menu->setPosition({ 0.f, 0.f });
+        menu->setContentSize(row->getContentSize());
+        row->addChild(menu);
+        return menu;
+    };
+    auto section = [&](char const* title) {
+        auto row = newRow(30.f);
+        this->addLabel(row, title, { 4.f, 14.f }, .55f)->setColor({ 255, 200, 80 });
+        auto line = CCLayerColor::create({ 255, 255, 255, 60 }, W, 1.f);
+        line->setPosition({ 0.f, 2.f });
+        row->addChild(line);
+    };
+    auto note = [&](std::string const& text) {
+        auto row = newRow(15.f);
+        this->addLabel(row, text, { 6.f, 7.f }, .5f, { 0.f, .5f }, "chatFont.fnt")->setColor({ 200, 200, 200 });
+    };
+    auto toggle = [&](std::string const& label, bool value, std::function<void(bool)> set) {
+        auto row = newRow(23.f);
+        auto menu = rowMenu(row);
+        auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [set](CCMenuItemToggler* t) {
+            set(!t->isToggled()); // the callback fires before the toggler flips
+        });
+        button->toggle(value);
+        button->setPosition({ 14.f, 11.5f });
+        menu->addChild(button);
+        this->addLabel(row, label, { 32.f, 11.5f }, .38f);
+    };
+    // label on the left, one or two inputs on the right
+    auto inputRow = [&](std::string const& label, std::vector<TextInput*> inputs, float firstX, float gap) {
+        auto row = newRow(27.f);
+        this->addLabel(row, label, { 6.f, 13.5f }, .4f);
+        float x = firstX;
+        for (auto input : inputs) {
+            input->setPosition({ x, 13.5f });
+            row->addChild(input);
+            x += gap;
         }
-    );
-    m_resetButton->setPosition({ WIDTH / 2 - 70.f, 22.f });
-    menu->addChild(m_resetButton);
+    };
+    auto button = [&](char const* text, char const* font, char const* bg, float scale, std::function<void()> action) {
+        auto row = newRow(32.f);
+        auto menu = rowMenu(row);
+        auto item = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create(text, font, bg, scale), [action](auto) { action(); }
+        );
+        item->setPosition({ W / 2, 16.f });
+        menu->addChild(item);
+    };
+    auto textInput = [&](std::string const& value, float width, char const* placeholder, size_t maxChars,
+                         std::function<void(std::string const&)> set) {
+        auto input = TextInput::create(width, placeholder);
+        input->setMaxCharCount(maxChars);
+        input->setScale(.8f);
+        input->setString(value);
+        input->setCallback([set](std::string const& text) { set(text); });
+        return input;
+    };
+    auto numeric = [&](int value, int maxChars, float width, std::function<void(int)> set) {
+        return numberInput(value, maxChars, width, [set](int v) { set(v); });
+    };
 
-    // --- minimum run progress mode ---
-    m_runModeNode = CCNode::create();
-    tab->addChild(m_runModeNode);
-
-    this->addLabel(m_runModeNode, "Minimum run length (%)", { left, HEIGHT - 145.f }, .4f);
-    auto minRun = percentInput(m_config.minRun, [this](int value) {
-        if (m_config.minRun == value) return;
-        m_config.minRun = value;
+    // ---------------- Runs ----------------
+    section("Runs (this level)");
+    toggle("Enabled for this level", m_config.enabled, [this](bool on) {
+        if (m_config.enabled == on) return;
+        m_config.enabled = on;
         this->markDirty();
     });
-    minRun->setPosition({ WIDTH - 60.f, HEIGHT - 145.f });
-    m_runModeNode->addChild(minRun);
+    toggle("Mode: min run length (off = start positions)", m_config.runMode, [this](bool on) {
+        if (m_config.runMode == on) return;
+        m_config.runMode = on;
+        this->markDirty();
+    });
+    inputRow("Minimum run length (%)", {
+        percentInput(m_config.minRun, [this](int value) {
+            if (m_config.minRun == value) return;
+            m_config.minRun = value;
+            this->markDirty();
+        })
+    }, W - 40.f, 0.f);
+    note("Used when the mode is on. 4% -> 54% counts as a 50% run. 0% = every run.");
 
-    this->addLabel(
-        m_runModeNode, "Example: 4% -> 54% counts as a 50% run.", { left, HEIGHT - 172.f }, .55f,
-        { 0.f, .5f }, "chatFont.fnt"
-    );
-    this->addLabel(
-        m_runModeNode, "0% = every run is sent. Noclip: every collision starts a new run.",
-        { left, HEIGHT - 187.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
-    );
-
-    // --- start positions mode ---
-    m_startPosNode = CCNode::create();
-    tab->addChild(m_startPosNode);
-
-    this->addLabel(m_startPosNode, "Start", { left, HEIGHT - 128.f }, .35f)->setColor({ 255, 200, 80 });
-    this->addLabel(m_startPosNode, "Notify", { WIDTH - 130.f, HEIGHT - 128.f }, .35f, { .5f, .5f })
-        ->setColor({ 255, 200, 80 });
-    this->addLabel(m_startPosNode, "Min end %", { WIDTH - 60.f, HEIGHT - 128.f }, .35f, { .5f, .5f })
-        ->setColor({ 255, 200, 80 });
-
-    m_rowsNode = CCNode::create();
-    m_startPosNode->addChild(m_rowsNode);
-
-    size_t rows = m_startPos.percents.size() + 1;
-    if (rows > ROWS_PER_PAGE) {
-        // page controls sit in their own strip below the rows
-        m_pageMenu = this->addMenu(m_startPosNode);
-        auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-        prevSpr->setScale(.4f);
-        auto prev = CCMenuItemExt::createSpriteExtra(prevSpr, [this](auto) {
-            if (m_page > 0) {
-                m_page--;
-                this->buildRows();
-            }
-        });
-        prev->setPosition({ WIDTH / 2 - 45.f, 66.f });
-        m_pageMenu->addChild(prev);
-
-        auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-        nextSpr->setScale(.4f);
-        nextSpr->setFlipX(true);
-        auto next = CCMenuItemExt::createSpriteExtra(nextSpr, [this](auto) {
-            size_t pages = (m_startPos.percents.size() + ROWS_PER_PAGE) / ROWS_PER_PAGE;
-            if (m_page + 1 < pages) {
-                m_page++;
-                this->buildRows();
-            }
-        });
-        next->setPosition({ WIDTH / 2 + 45.f, 66.f });
-        m_pageMenu->addChild(next);
-
-        m_pageLabel = this->addLabel(m_startPosNode, "", { WIDTH / 2, 66.f }, .4f, { .5f, .5f });
-        // start on the page with the active start position
-        m_page = m_startPos.activeRow / ROWS_PER_PAGE;
+    {
+        auto row = newRow(22.f);
+        this->addLabel(row, "Start positions (used when the mode is off)", { 4.f, 11.f }, .38f)
+            ->setColor({ 255, 255, 255 });
     }
-
-    if (m_startPos.percents.empty()) {
-        this->addLabel(
-            m_startPosNode, "No start positions in this level - only runs from 0% count.",
-            { left, 66.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
-        )->setColor({ 200, 200, 200 });
+    {
+        auto row = newRow(18.f);
+        this->addLabel(row, "Start", { 14.f, 9.f }, .33f)->setColor({ 255, 200, 80 });
+        this->addLabel(row, "Notify", { W - 105.f, 9.f }, .33f, { .5f, .5f })->setColor({ 255, 200, 80 });
+        this->addLabel(row, "Min end %", { W - 45.f, 9.f }, .33f, { .5f, .5f })->setColor({ 255, 200, 80 });
     }
-
-    this->buildRows();
-    this->updateModeVisibility();
-}
-
-void NotifierPopup::buildRows() {
-    m_rowsNode->removeAllChildren();
-    auto menu = this->addMenu(m_rowsNode);
-
-    size_t rows = m_startPos.percents.size() + 1;
-    size_t first = m_page * ROWS_PER_PAGE;
-    size_t last = std::min(rows, first + ROWS_PER_PAGE);
-
-    for (size_t row = first; row < last; row++) {
-        float y = HEIGHT - 150.f - static_cast<float>(row - first) * 21.f;
-
-        std::string name = row == 0
+    for (size_t r = 0; r < m_startPos.percents.size() + 1; r++) {
+        auto row = newRow(25.f);
+        auto menu = rowMenu(row);
+        std::string name = r == 0
             ? "From 0%"
-            : fmt::format("SP {} ({}%)", row, cfg::formatPercent(m_startPos.percents[row - 1]));
-        auto label = this->addLabel(m_rowsNode, name, { 30.f, y }, .35f);
-        if (row == m_startPos.activeRow) {
-            label->setColor({ 120, 255, 120 }); // the start position you are playing from
-        }
+            : fmt::format("SP {} ({}%)", r, cfg::formatPercent(m_startPos.percents[r - 1]));
+        auto label = this->addLabel(row, name, { 14.f, 12.5f }, .38f);
+        if (r == m_startPos.activeRow) label->setColor({ 120, 255, 120 }); // the start position you play from
 
-        auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [this, row](CCMenuItemToggler* t) {
-            m_config.rowOn[row] = !t->isToggled();
+        auto on = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [this, r](CCMenuItemToggler* t) {
+            m_config.rowOn[r] = !t->isToggled();
             this->markDirty();
         });
-        toggle->toggle(m_config.rowOn[row]);
-        toggle->setPosition({ WIDTH - 130.f, y });
-        menu->addChild(toggle);
+        on->toggle(m_config.rowOn[r]);
+        on->setPosition({ W - 105.f, 12.5f });
+        menu->addChild(on);
 
-        auto input = percentInput(m_config.rowMin[row], [this, row](int value) {
-            if (m_config.rowMin[row] == value) return;
-            m_config.rowMin[row] = value;
+        auto min = percentInput(m_config.rowMin[r], [this, r](int value) {
+            if (m_config.rowMin[r] == value) return;
+            m_config.rowMin[r] = value;
             this->markDirty();
         });
-        input->setPosition({ WIDTH - 60.f, y });
-        m_rowsNode->addChild(input);
+        min->setPosition({ W - 45.f, 12.5f });
+        row->addChild(min);
     }
+    if (m_startPos.percents.empty()) note("No start positions in this level - only runs from 0% count.");
 
-    if (m_pageLabel) {
-        size_t pages = (rows + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE;
-        m_pageLabel->setString(fmt::format("{}/{}", m_page + 1, pages).c_str());
+    button("Reset runs of this level", "bigFont.fnt", "GJ_button_06.png", .5f, [this]() {
+        createQuickPopup(
+            "Reset runs", "Forget all recorded runs and counters (x2, x19) of this level?",
+            "Cancel", "Reset",
+            [self = Ref(this)](FLAlertLayer*, bool reset) {
+                if (!reset) return;
+                history::reset(self->m_key);
+                self->m_progs.clear();
+                self->m_progsChanged = false;
+                self->rebuildProgsLater();
+                self->setStatus("Runs of this level were reset", { 120, 255, 120 });
+            }
+        );
+    });
+
+    // ---------------- Messages ----------------
+    section("Messages");
+    inputRow("Nickname", {
+        textInput(m_nickname, 190.f, "empty = GD username", 32, [this](std::string const& text) {
+            if (m_nickname == text) return;
+            m_nickname = text;
+            this->markDirty();
+        })
+    }, W - 105.f, 0.f);
+    inputRow("Hashtag", {
+        textInput(m_hashtag, 190.f, "#hashtag (empty = none)", 40, [this](std::string const& text) {
+            if (m_hashtag == text) return;
+            m_hashtag = text;
+            this->markDirty();
+        })
+    }, W - 105.f, 0.f);
+    struct Flag { char const* label; bool NotifierPopup::* value; };
+    for (auto flag : {
+        Flag{ "Show attempts", &NotifierPopup::m_showAttempts },
+        Flag{ "Show run count: this session (x2)", &NotifierPopup::m_showSession },
+        Flag{ "Show run count: all time (total x19)", &NotifierPopup::m_showTotal },
+        Flag{ "Show progs (beaten in several runs)", &NotifierPopup::m_showProgs },
+    }) {
+        auto value = flag.value;
+        toggle(flag.label, this->*value, [this, value](bool on) {
+            if (this->*value == on) return;
+            this->*value = on;
+            this->markDirty();
+        });
     }
-}
+    inputRow("Prog: beaten in N runs, from / to", {
+        numeric(m_progMin, 2, 40.f, [this](int v) {
+            if (m_progMin == v) return;
+            m_progMin = v;
+            this->markDirty();
+        }),
+        numeric(m_progMax, 2, 40.f, [this](int v) {
+            if (m_progMax == v) return;
+            m_progMax = v;
+            this->markDirty();
+        }),
+    }, W - 90.f, 45.f);
+    note("Allowed range 2-20. A level beaten in more runs gets the normal message.");
 
-void NotifierPopup::updateModeVisibility() {
-    m_runModeNode->setVisible(m_config.runMode);
-    m_startPosNode->setVisible(!m_config.runMode);
-    // keep hidden inputs out of reach
-    m_runModeNode->setPositionX(m_config.runMode ? 0.f : 10000.f);
-    m_startPosNode->setPositionX(m_config.runMode ? 10000.f : 0.f);
+    // ---------------- Stats ----------------
+    section("Attempts and playtime (this level)");
+    inputRow("Old attempts (added)", {
+        numeric(m_bonusAttempts, 9, 100.f, [this](int v) {
+            if (m_bonusAttempts == v) return;
+            m_bonusAttempts = v;
+            this->markDirty();
+        })
+    }, W - 60.f, 0.f);
+    inputRow("Old playtime (h / min)", {
+        numeric(m_bonusHours, 5, 70.f, [this](int v) {
+            if (m_bonusHours == v) return;
+            m_bonusHours = v;
+            this->markDirty();
+        }),
+        numeric(m_bonusMinutes, 3, 50.f, [this](int v) {
+            if (m_bonusMinutes == v) return;
+            m_bonusMinutes = v;
+            this->markDirty();
+        }),
+    }, W - 88.f, 55.f);
+    for (auto flag : {
+        Flag{ "Show playtime", &NotifierPopup::m_showPlaytime },
+        Flag{ "Show \"today\" values", &NotifierPopup::m_showToday },
+        Flag{ "Show session time", &NotifierPopup::m_showSessionTime },
+        Flag{ "Session: from level entry (off: game start)", &NotifierPopup::m_sessionPerLevel },
+    }) {
+        auto value = flag.value;
+        toggle(flag.label, this->*value, [this, value](bool on) {
+            if (this->*value == on) return;
+            this->*value = on;
+            this->markDirty();
+        });
+    }
+    {
+        auto row = newRow(15.f);
+        m_infoAttempts = this->addLabel(row, "", { 6.f, 7.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
+        m_infoAttempts->setColor({ 200, 200, 200 });
+    }
+    {
+        auto row = newRow(15.f);
+        m_infoPlaytime = this->addLabel(row, "", { 6.f, 7.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
+        m_infoPlaytime->setColor({ 200, 200, 200 });
+    }
+    this->refreshInfo();
+
+    // ---------------- Today ----------------
+    section("Runs of this session");
+    inputRow("Minimum run length (%)", {
+        percentInput(m_todayMin, [this](int value) {
+            if (m_todayMin == value) return;
+            m_todayMin = value;
+            this->markDirty();
+        })
+    }, W - 40.f, 0.f);
+    note("Shorter runs are left out of the list (10-82 is 72% long).");
+    {
+        auto input = TextInput::create(180.f, "25, 50, 75 (empty = off)");
+        input->setFilter("0123456789, ");
+        input->setMaxCharCount(40);
+        input->setScale(.8f);
+        input->setString(m_thresholds);
+        input->setCallback([this](std::string const& text) {
+            if (m_thresholds == text) return;
+            m_thresholds = text;
+            this->markDirty();
+        });
+        inputRow("Counters: 25%+ xN", { input }, W - 100.f, 0.f);
+    }
+    note("Reaching a percent from 0% adds e.g. \"25%+ x3\" to the message.");
+    button("Send today's runs", "goldFont.fnt", "GJ_button_01.png", .7f, [this]() { this->sendToday(); });
+    note("Sends this level's runs since launch (no screenshot).");
+
+    // ---------------- layout ----------------
+    float total = 8.f;
+    for (auto row : rows) total += row->getContentSize().height;
+    total = std::max(total, SCROLL_H);
+
+    m_scroll->m_contentLayer->setContentSize({ SCROLL_W, total });
+    float y = total - 4.f;
+    for (auto row : rows) {
+        y -= row->getContentSize().height;
+        row->setPosition({ 4.f, y });
+        m_scroll->m_contentLayer->addChild(row);
+    }
+    m_scroll->scrollToTop();
+    // hides the rows outside the visible area, so their inputs cannot catch touches
+    m_scroll->m_contentLayer->setPosition(m_scroll->m_contentLayer->getPosition());
+
+    auto bar = Scrollbar::create(m_scroll);
+    bar->ignoreAnchorPointForPosition(false);
+    bar->setAnchorPoint({ .5f, .5f });
+    bar->setPosition({ 26.f + SCROLL_W + 6.f, 60.f + SCROLL_H / 2.f });
+    tab->addChild(bar);
 }
 
 void NotifierPopup::buildServicesTab() {
@@ -451,56 +571,6 @@ void NotifierPopup::buildServicesTab() {
     }
 }
 
-void NotifierPopup::buildTodayTab() {
-    auto tab = m_tabs[5];
-    auto menu = this->addMenu(tab);
-    float left = 30.f;
-
-    this->addLabel(tab, "Runs of this session", { left, HEIGHT - 76.f }, .45f)->setColor({ 255, 200, 80 });
-
-    this->addLabel(tab, "Minimum run length (%)", { left, HEIGHT - 102.f }, .4f);
-    auto minInput = percentInput(m_todayMin, [this](int value) {
-        if (m_todayMin == value) return;
-        m_todayMin = value;
-        this->markDirty();
-    });
-    minInput->setPosition({ WIDTH - 60.f, HEIGHT - 102.f });
-    tab->addChild(minInput);
-    this->addLabel(
-        tab, "Shorter runs are left out of the list (10-82 is 72% long).", { left, HEIGHT - 120.f }, .5f,
-        { 0.f, .5f }, "chatFont.fnt"
-    )->setColor({ 200, 200, 200 });
-
-    this->addLabel(tab, "Counters: 25%+ xN", { left, HEIGHT - 146.f }, .4f);
-    auto thresholds = TextInput::create(180.f, "25, 50, 75 (empty = off)");
-    thresholds->setFilter("0123456789, ");
-    thresholds->setMaxCharCount(40);
-    thresholds->setScale(.8f);
-    thresholds->setString(m_thresholds);
-    thresholds->setPosition({ WIDTH - 110.f, HEIGHT - 146.f });
-    thresholds->setCallback([this](std::string const& text) {
-        if (m_thresholds == text) return;
-        m_thresholds = text;
-        this->markDirty();
-    });
-    tab->addChild(thresholds);
-    this->addLabel(
-        tab, "Reaching a percent from 0% adds e.g. \"25%+ x3\".", { left, HEIGHT - 164.f },
-        .5f, { 0.f, .5f }, "chatFont.fnt"
-    )->setColor({ 200, 200, 200 });
-
-    auto send = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Send today's runs", "goldFont.fnt", "GJ_button_01.png", .7f),
-        [this](auto) { this->sendToday(); }
-    );
-    send->setPosition({ WIDTH / 2, HEIGHT - 206.f });
-    menu->addChild(send);
-    this->addLabel(
-        tab, "Sends this level's runs since launch (no screenshot).",
-        { WIDTH / 2, HEIGHT - 232.f }, .5f, { .5f, .5f }, "chatFont.fnt"
-    )->setColor({ 200, 200, 200 });
-}
-
 void NotifierPopup::sendToday() {
     auto runs = history::sessionRuns(m_key);
     int minLength = std::clamp(m_todayMin, 0, 100);
@@ -535,93 +605,6 @@ void NotifierPopup::sendToday() {
     });
 }
 
-void NotifierPopup::buildExtraTab() {
-    auto tab = m_tabs[2];
-    auto menu = this->addMenu(tab);
-    float left = 30.f;
-
-    this->addLabel(tab, "Nickname", { left, HEIGHT - 78.f }, .4f);
-    auto nick = TextInput::create(180.f, "empty = GD username");
-    nick->setMaxCharCount(32);
-    nick->setScale(.8f);
-    nick->setString(m_nickname);
-    nick->setPosition({ WIDTH - 100.f, HEIGHT - 78.f });
-    nick->setCallback([this](std::string const& text) {
-        if (m_nickname == text) return;
-        m_nickname = text;
-        this->markDirty();
-    });
-    tab->addChild(nick);
-
-    this->addLabel(tab, "Hashtag", { left, HEIGHT - 102.f }, .4f);
-    auto tag = TextInput::create(180.f, "#hashtag (empty = none)");
-    tag->setMaxCharCount(40);
-    tag->setScale(.8f);
-    tag->setString(m_hashtag);
-    tag->setPosition({ WIDTH - 100.f, HEIGHT - 102.f });
-    tag->setCallback([this](std::string const& text) {
-        if (m_hashtag == text) return;
-        m_hashtag = text;
-        this->markDirty();
-    });
-    tab->addChild(tag);
-
-    struct Toggle { char const* label; bool NotifierPopup::* value; };
-    Toggle toggles[] = {
-        { "Show attempts", &NotifierPopup::m_showAttempts },
-        { "Show run count: this session (x2)", &NotifierPopup::m_showSession },
-        { "Show run count: all time (total x19)", &NotifierPopup::m_showTotal },
-        { "Show progs (beaten in several runs)", &NotifierPopup::m_showProgs },
-    };
-    float y = HEIGHT - 132.f;
-    for (auto const& toggle : toggles) {
-        auto value = toggle.value;
-        auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [this, value](CCMenuItemToggler* t) {
-            this->*value = !t->isToggled();
-            this->markDirty();
-        });
-        button->toggle(this->*value);
-        button->setPosition({ left, y });
-        menu->addChild(button);
-        this->addLabel(tab, toggle.label, { left + 18.f, y }, .36f);
-        y -= 20.f;
-    }
-
-    this->addLabel(tab, "Prog: beaten in N runs, from / to", { left, y - 6.f }, .36f);
-    auto progMin = TextInput::create(40.f, "2");
-    progMin->setCommonFilter(CommonFilter::Uint);
-    progMin->setMaxCharCount(2);
-    progMin->setString(fmt::format("{}", m_progMin));
-    progMin->setScale(.75f);
-    progMin->setPosition({ WIDTH - 90.f, y - 6.f });
-    progMin->setCallback([this](std::string const& text) {
-        int value = utils::numFromString<int>(text).unwrapOr(0);
-        if (m_progMin == value) return;
-        m_progMin = value;
-        this->markDirty();
-    });
-    tab->addChild(progMin);
-
-    auto progMax = TextInput::create(40.f, "8");
-    progMax->setCommonFilter(CommonFilter::Uint);
-    progMax->setMaxCharCount(2);
-    progMax->setString(fmt::format("{}", m_progMax));
-    progMax->setScale(.75f);
-    progMax->setPosition({ WIDTH - 45.f, y - 6.f });
-    progMax->setCallback([this](std::string const& text) {
-        int value = utils::numFromString<int>(text).unwrapOr(0);
-        if (m_progMax == value) return;
-        m_progMax = value;
-        this->markDirty();
-    });
-    tab->addChild(progMax);
-
-    this->addLabel(
-        tab, "Allowed range 2-20. A level beaten in more runs gets the normal message.",
-        { left, y - 28.f }, .5f, { 0.f, .5f }, "chatFont.fnt"
-    )->setColor({ 200, 200, 200 });
-}
-
 void NotifierPopup::refreshInfo() {
     if (!m_infoAttempts || !m_infoPlaytime) return;
     auto snap = stats::snapshot(m_key, m_realAttempts);
@@ -635,127 +618,105 @@ void NotifierPopup::refreshInfo() {
     ).c_str());
 }
 
-void NotifierPopup::buildStatsTab() {
-    auto tab = m_tabs[3];
-    auto menu = this->addMenu(tab);
-    float left = 30.f;
-
-    this->addLabel(tab, "Old attempts (added)", { left, HEIGHT - 76.f }, .4f);
-    auto attempts = numberInput(m_bonusAttempts, 9, 100.f, [this](int value) {
-        if (m_bonusAttempts == value) return;
-        m_bonusAttempts = value;
-        this->markDirty();
-    });
-    attempts->setPosition({ WIDTH - 80.f, HEIGHT - 76.f });
-    tab->addChild(attempts);
-
-    this->addLabel(tab, "Old playtime (h / min)", { left, HEIGHT - 102.f }, .4f);
-    auto hours = numberInput(m_bonusHours, 5, 70.f, [this](int value) {
-        if (m_bonusHours == value) return;
-        m_bonusHours = value;
-        this->markDirty();
-    });
-    hours->setPosition({ WIDTH - 105.f, HEIGHT - 102.f });
-    tab->addChild(hours);
-    auto minutes = numberInput(m_bonusMinutes, 3, 50.f, [this](int value) {
-        if (m_bonusMinutes == value) return;
-        m_bonusMinutes = value;
-        this->markDirty();
-    });
-    minutes->setPosition({ WIDTH - 52.f, HEIGHT - 102.f });
-    tab->addChild(minutes);
-
-    struct Toggle { char const* label; bool NotifierPopup::* value; };
-    Toggle toggles[] = {
-        { "Show playtime", &NotifierPopup::m_showPlaytime },
-        { "Show \"today\" values", &NotifierPopup::m_showToday },
-        { "Show session time", &NotifierPopup::m_showSessionTime },
-        { "Session: from level entry (off: game start)", &NotifierPopup::m_sessionPerLevel },
-    };
-    float y = HEIGHT - 130.f;
-    for (auto const& toggle : toggles) {
-        auto value = toggle.value;
-        auto button = CCMenuItemExt::createTogglerWithStandardSprites(.55f, [this, value](CCMenuItemToggler* t) {
-            this->*value = !t->isToggled();
-            this->markDirty();
-        });
-        button->toggle(this->*value);
-        button->setPosition({ left, y });
-        menu->addChild(button);
-        this->addLabel(tab, toggle.label, { left + 18.f, y }, .36f);
-        y -= 22.f;
-    }
-
-    m_infoAttempts = this->addLabel(tab, "", { left, 76.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
-    m_infoPlaytime = this->addLabel(tab, "", { left, 63.f }, .55f, { 0.f, .5f }, "chatFont.fnt");
-    m_infoAttempts->setColor({ 200, 200, 200 });
-    m_infoPlaytime->setColor({ 200, 200, 200 });
-    this->refreshInfo();
-}
-
 void NotifierPopup::buildProgsTab() {
-    auto tab = m_tabs[4];
+    auto tab = m_tabs[2];
     auto menu = this->addMenu(tab);
 
-    auto header = [&](char const* text, float x) {
-        this->addLabel(tab, text, { x, HEIGHT - 70.f }, .33f, { .5f, .5f })->setColor({ 255, 200, 80 });
-    };
-    header("Start %", 80.f);
-    header("End %", 140.f);
-    header("Count", 215.f);
+    // column headers
+    for (float base : { 22.f, 238.f }) {
+        auto header = [&](char const* text, float x) {
+            this->addLabel(tab, text, { base + x, HEIGHT - 72.f }, .3f, { .5f, .5f })->setColor({ 255, 200, 80 });
+        };
+        header("Start %", 52.f);
+        header("End %", 108.f);
+        header("Count", 168.f);
+    }
 
     m_progRowsNode = CCNode::create();
     tab->addChild(m_progRowsNode);
 
-    // page arrows (a separate menu, so rebuilding the rows never frees a pressed button)
-    auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    prevSpr->setScale(.4f);
-    auto prev = CCMenuItemExt::createSpriteExtra(prevSpr, [this](auto) {
-        if (m_progPage > 0) {
-            m_progPage--;
+    // pager: [<]  Page [  ] / N  [>]  [Go]
+    float const pagerY = 104.f;
+    auto arrow = [&](bool right, float x, int step) {
+        auto spr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+        spr->setScale(.4f);
+        spr->setFlipX(right);
+        auto item = CCMenuItemExt::createSpriteExtra(spr, [this, step](auto) {
+            auto pages = static_cast<long>(this->progPages());
+            auto page = std::clamp(static_cast<long>(m_progPage) + step, 0L, pages - 1);
+            if (static_cast<size_t>(page) == m_progPage) return;
+            m_progPage = static_cast<size_t>(page);
+            this->rebuildProgsLater();
+        });
+        item->setPosition({ x, pagerY });
+        menu->addChild(item);
+    };
+    arrow(false, 120.f, -1);
+    this->addLabel(tab, "Page", { 150.f, pagerY }, .38f, { .5f, .5f });
+    m_progPageInput = numberInput(1, 4, 46.f, [this](int value) { m_progGoto = value; });
+    m_progPageInput->setPosition({ 196.f, pagerY });
+    tab->addChild(m_progPageInput);
+    m_progPageLabel = this->addLabel(tab, "/ 1", { 228.f, pagerY }, .38f, { 0.f, .5f });
+    arrow(true, 290.f, 1);
+
+    auto go = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Go", "goldFont.fnt", "GJ_button_01.png", .5f),
+        [this](auto) {
+            auto pages = static_cast<int>(this->progPages());
+            m_progPage = static_cast<size_t>(std::clamp(m_progGoto, 1, pages) - 1);
             this->rebuildProgsLater();
         }
-    });
-    prev->setPosition({ WIDTH / 2 - 45.f, 112.f });
-    menu->addChild(prev);
-
-    auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    nextSpr->setScale(.4f);
-    nextSpr->setFlipX(true);
-    auto next = CCMenuItemExt::createSpriteExtra(nextSpr, [this](auto) {
-        size_t pages = std::max<size_t>(1, (m_progs.size() + PROG_ROWS_PER_PAGE - 1) / PROG_ROWS_PER_PAGE);
-        if (m_progPage + 1 < pages) {
-            m_progPage++;
-            this->rebuildProgsLater();
-        }
-    });
-    next->setPosition({ WIDTH / 2 + 45.f, 112.f });
-    menu->addChild(next);
-
-    m_progPageLabel = this->addLabel(tab, "", { WIDTH / 2, 112.f }, .4f, { .5f, .5f });
+    );
+    go->setPosition({ 335.f, pagerY });
+    menu->addChild(go);
 
     // add a new run
-    this->addLabel(tab, "New", { 30.f, 86.f }, .35f)->setColor({ 120, 255, 120 });
+    float const newY = 76.f;
+    this->addLabel(tab, "New", { 22.f, newY }, .35f)->setColor({ 120, 255, 120 });
     auto newStart = numberInput(m_newStart, 3, 50.f, [this](int value) { m_newStart = value; });
-    newStart->setPosition({ 80.f, 86.f });
+    newStart->setPosition({ 82.f, newY });
     tab->addChild(newStart);
-    this->addLabel(tab, "-", { 110.f, 86.f }, .5f, { .5f, .5f });
+    this->addLabel(tab, "-", { 112.f, newY }, .5f, { .5f, .5f });
     auto newEnd = numberInput(m_newEnd, 3, 50.f, [this](int value) { m_newEnd = value; });
-    newEnd->setPosition({ 140.f, 86.f });
+    newEnd->setPosition({ 142.f, newY });
     tab->addChild(newEnd);
-    this->addLabel(tab, "x", { 180.f, 86.f }, .4f, { .5f, .5f });
+    this->addLabel(tab, "x", { 178.f, newY }, .4f, { .5f, .5f });
     auto newCount = numberInput(m_newCount, 5, 70.f, [this](int value) { m_newCount = value; });
-    newCount->setPosition({ 215.f, 86.f });
+    newCount->setPosition({ 216.f, newY });
     tab->addChild(newCount);
 
     auto add = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Add", "goldFont.fnt", "GJ_button_01.png", .5f),
         [this](auto) { this->addProg(); }
     );
-    add->setPosition({ 290.f, 86.f });
+    add->setPosition({ 280.f, newY });
     menu->addChild(add);
 
+    // hide short runs from the list (so 0-1, 0-2, ... do not bury the real ones)
+    this->addLabel(tab, "Show runs from", { 330.f, newY + 10.f }, .3f, { 0.f, .5f });
+    this->addLabel(tab, "length (%)", { 330.f, newY - 2.f }, .3f, { 0.f, .5f });
+    auto filter = numberInput(m_progFilter, 3, 46.f, [this](int value) {
+        value = std::clamp(value, 0, 100);
+        if (m_progFilter == value) return;
+        m_progFilter = value;
+        m_progPage = 0;
+        this->rebuildProgsLater();
+    });
+    filter->setPosition({ 420.f, newY });
+    tab->addChild(filter);
+
     this->buildProgRows();
+}
+
+void NotifierPopup::updateProgView() {
+    m_progView.clear();
+    for (size_t i = 0; i < m_progs.size(); i++) {
+        if (m_progs[i].end - m_progs[i].start >= m_progFilter) m_progView.push_back(i);
+    }
+}
+
+size_t NotifierPopup::progPages() const {
+    return std::max<size_t>(1, (m_progView.size() + PROG_PER_PAGE - 1) / PROG_PER_PAGE);
 }
 
 void NotifierPopup::rebuildProgsLater() {
@@ -771,44 +732,33 @@ void NotifierPopup::buildProgRows() {
     m_progRowsNode->removeAllChildren();
     auto menu = this->addMenu(m_progRowsNode);
 
-    size_t pages = std::max<size_t>(1, (m_progs.size() + PROG_ROWS_PER_PAGE - 1) / PROG_ROWS_PER_PAGE);
+    this->updateProgView();
+    size_t pages = this->progPages();
     if (m_progPage >= pages) m_progPage = pages - 1;
-    size_t first = m_progPage * PROG_ROWS_PER_PAGE;
-    size_t last = std::min(m_progs.size(), first + PROG_ROWS_PER_PAGE);
+    size_t first = m_progPage * PROG_PER_PAGE;
+    size_t last = std::min(m_progView.size(), first + PROG_PER_PAGE);
 
-    for (size_t i = first; i < last; i++) {
-        float y = HEIGHT - 90.f - static_cast<float>(i - first) * 21.f;
+    for (size_t k = first; k < last; k++) {
+        size_t slot = k - first;
+        float base = slot / PROG_ROWS == 0 ? 22.f : 238.f;
+        float y = HEIGHT - 92.f - static_cast<float>(slot % PROG_ROWS) * 20.f;
+        size_t i = m_progView[k]; // index in m_progs
 
-        auto start = numberInput(m_progs[i].start, 3, 50.f, [this, i](int value) {
-            if (i >= m_progs.size() || m_progs[i].start == value) return;
-            m_progs[i].start = value;
-            m_progsChanged = true;
-            this->markDirty();
-        });
-        start->setPosition({ 80.f, y });
-        m_progRowsNode->addChild(start);
-
-        this->addLabel(m_progRowsNode, "-", { 110.f, y }, .5f, { .5f, .5f });
-
-        auto end = numberInput(m_progs[i].end, 3, 50.f, [this, i](int value) {
-            if (i >= m_progs.size() || m_progs[i].end == value) return;
-            m_progs[i].end = value;
-            m_progsChanged = true;
-            this->markDirty();
-        });
-        end->setPosition({ 140.f, y });
-        m_progRowsNode->addChild(end);
-
-        this->addLabel(m_progRowsNode, "x", { 180.f, y }, .4f, { .5f, .5f });
-
-        auto count = numberInput(m_progs[i].count, 5, 70.f, [this, i](int value) {
-            if (i >= m_progs.size() || m_progs[i].count == value) return;
-            m_progs[i].count = value;
-            m_progsChanged = true;
-            this->markDirty();
-        });
-        count->setPosition({ 215.f, y });
-        m_progRowsNode->addChild(count);
+        auto field = [&](int value, int maxChars, float width, float x, int history::Entry::* member) {
+            auto input = numberInput(value, maxChars, width, [this, i, member](int v) {
+                if (i >= m_progs.size() || m_progs[i].*member == v) return;
+                m_progs[i].*member = v;
+                m_progsChanged = true;
+                this->markDirty();
+            });
+            input->setPosition({ base + x, y });
+            m_progRowsNode->addChild(input);
+        };
+        field(m_progs[i].start, 3, 46.f, 52.f, &history::Entry::start);
+        this->addLabel(m_progRowsNode, "-", { base + 80.f, y }, .5f, { .5f, .5f });
+        field(m_progs[i].end, 3, 46.f, 108.f, &history::Entry::end);
+        this->addLabel(m_progRowsNode, "x", { base + 138.f, y }, .4f, { .5f, .5f });
+        field(m_progs[i].count, 5, 56.f, 168.f, &history::Entry::count);
 
         auto trash = CCSprite::createWithSpriteFrameName("GJ_deleteBtn_001.png");
         trash->setScale(.5f);
@@ -819,20 +769,22 @@ void NotifierPopup::buildProgRows() {
             this->markDirty();
             this->rebuildProgsLater();
         });
-        remove->setPosition({ 290.f, y });
+        remove->setPosition({ base + 205.f, y });
         menu->addChild(remove);
     }
 
-    if (m_progs.empty()) {
+    if (m_progView.empty()) {
         this->addLabel(
-            m_progRowsNode, "No recorded runs for this level yet. Add one below.",
+            m_progRowsNode,
+            m_progs.empty() ? "No recorded runs for this level yet. Add one below."
+                            : "No runs of this length - lower \"Show runs from length\".",
             { 30.f, HEIGHT - 100.f }, .55f, { 0.f, .5f }, "chatFont.fnt"
         )->setColor({ 200, 200, 200 });
     }
 
-    if (m_progPageLabel) {
-        m_progPageLabel->setString(fmt::format("{}/{}", m_progPage + 1, pages).c_str());
-    }
+    if (m_progPageLabel) m_progPageLabel->setString(fmt::format("/ {}", pages).c_str());
+    if (m_progPageInput) m_progPageInput->setString(fmt::format("{}", m_progPage + 1));
+    m_progGoto = static_cast<int>(m_progPage) + 1;
 }
 
 void NotifierPopup::addProg() {
@@ -859,9 +811,13 @@ void NotifierPopup::addProg() {
             return std::tie(a.start, a.end) < std::tie(b.start, b.end);
         });
     }
-    for (size_t i = 0; i < m_progs.size(); i++) {
-        if (m_progs[i].start == m_newStart && m_progs[i].end == m_newEnd) {
-            m_progPage = i / PROG_ROWS_PER_PAGE; // show the new row
+    // jump to the page with the new row (clear the filter if it hides it)
+    if (m_newEnd - m_newStart < m_progFilter) m_progFilter = std::max(0, m_newEnd - m_newStart);
+    this->updateProgView();
+    for (size_t k = 0; k < m_progView.size(); k++) {
+        auto const& e = m_progs[m_progView[k]];
+        if (e.start == m_newStart && e.end == m_newEnd) {
+            m_progPage = k / PROG_PER_PAGE;
             break;
         }
     }
@@ -963,3 +919,4 @@ void NotifierPopup::onClose(CCObject* sender) {
         }
     );
 }
+

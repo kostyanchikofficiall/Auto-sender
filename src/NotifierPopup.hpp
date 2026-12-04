@@ -5,17 +5,16 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 
 #include <array>
+#include <vector>
 
-// Pause-menu popup with six tabs:
-//  - Runs: per-level settings (enabled, mode, thresholds per start position)
-//  - Services: Telegram and Discord side by side (bot token (hidden), channel, on/off, test message)
-//  - Extra: nickname, what the messages show, prog limits
-//  - Stats: attempts from an old copy, starting playtime, playtime / session options
-//  - Progs: editor of the recorded runs of this level (add / change / delete)
-//  - Today: send the runs of this session, minimum length, "25%+ xN" counters
+// Pause-menu popup with three tabs:
+//  - Settings (scrolls): runs of this level, message options, attempts / playtime, today's runs
+//  - Services: Telegram and Discord side by side (bot token (hidden), channels, on/off, test message)
+//  - Progs: editor of the recorded runs of this level (add / change / delete, page jump, length filter)
 class NotifierPopup : public geode::Popup {
 public:
     static NotifierPopup* create(PlayLayer* layer);
@@ -25,19 +24,16 @@ protected:
     bool init(PlayLayer* layer);
 
     void showTab(size_t tab);
-    void buildRunsTab();
+    void buildSettingsTab();
     void buildServicesTab();
-    void buildTodayTab();
-    void sendToday();
-    void buildExtraTab();
-    void buildStatsTab();
     void buildProgsTab();
     void buildProgRows();
     void rebuildProgsLater();
+    void updateProgView();
+    size_t progPages() const;
+    void sendToday();
     void refreshInfo();
     void addProg();
-    void buildRows();
-    void updateModeVisibility();
     void markDirty();
     void setStatus(std::string const& text, cocos2d::ccColor3B color);
     // returns false if something is invalid and was not saved (the status line says what)
@@ -69,7 +65,7 @@ protected:
     int m_progMin = 2;
     int m_progMax = 8;
 
-    // Stats tab
+    // attempts / playtime
     int m_realAttempts = 0;
     int m_bonusAttempts = 0;
     int m_bonusHours = 0;
@@ -83,25 +79,23 @@ protected:
 
     // Progs tab: working copy of this level's run history
     std::vector<history::Entry> m_progs;
+    std::vector<size_t> m_progView; // indices into m_progs that pass the length filter
     bool m_progsChanged = false;
     size_t m_progPage = 0;
+    int m_progGoto = 1;
+    int m_progFilter = 0;
     int m_newStart = 0;
     int m_newEnd = 100;
     int m_newCount = 1;
     cocos2d::CCNode* m_progRowsNode = nullptr;
     cocos2d::CCLabelBMFont* m_progPageLabel = nullptr;
+    geode::TextInput* m_progPageInput = nullptr;
     bool m_dirty = false;
-    size_t m_page = 0;
 
-    std::array<cocos2d::CCNode*, 6> m_tabs{};
-    std::array<CCMenuItemSpriteExtra*, 6> m_tabButtons{};
-    cocos2d::CCNode* m_runModeNode = nullptr;
-    cocos2d::CCNode* m_startPosNode = nullptr;
-    cocos2d::CCNode* m_rowsNode = nullptr;
-    cocos2d::CCMenu* m_pageMenu = nullptr;
-    cocos2d::CCLabelBMFont* m_pageLabel = nullptr;
+    std::array<cocos2d::CCNode*, 3> m_tabs{};
+    std::array<CCMenuItemSpriteExtra*, 3> m_tabButtons{};
+    geode::ScrollLayer* m_scroll = nullptr;
     cocos2d::CCLabelBMFont* m_status = nullptr;
-    CCMenuItemSpriteExtra* m_resetButton = nullptr;
     std::array<geode::TextInput*, 2> m_tokenInput{};
     std::array<geode::TextInput*, 2> m_chatInput{};
 };

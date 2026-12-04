@@ -56,7 +56,7 @@
 | `src/Notify.cpp` | Скриншот, JPEG в фоне, очередь отправки в Telegram и Discord |
 | `src/History.cpp`, `src/Chain.hpp` | История ранов, счётчики x2/x19, поиск проги, правка истории |
 | `src/Stats.cpp` | Попытки (бонус + за сегодня), плейтайм, время сессии |
-| `src/NotifierPopup.cpp` | Окно настроек: Runs / Services / Extra / Stats / Progs / Today |
+| `src/NotifierPopup.cpp` | Окно настроек: Settings (скролл) / Services / Progs |
 | `src/external/stb_image_write.h` | Кодировщик JPEG (public domain) |
 | `.github/workflows/multi-platform.yml` | Сборка под все платформы |
 

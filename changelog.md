@@ -1,3 +1,8 @@
+# v5.0.0
+- The window now has **3 tabs**: **Settings**, **Services**, **Progs**. Runs, Extra, Stats and Today were merged into one scrolling Settings tab with sections (Runs, Messages, Attempts and playtime, Runs of this session). Start positions are a plain list now - no more paging
+- **Progs editor** rebuilt: two columns with 10 runs per page, a **page box + Go** button to jump to any page, and a **"Show runs from length"** filter that hides short runs (0-1, 0-2, ...) from the list
+- Reset runs moved to the Runs section of Settings
+
 # v4.0.0
 - **Today tab**: the "Send today's runs" button sends one text message (Telegram and Discord) with all runs of this level since the game was launched, grouped by start ("From 0", "From 10%", ...). The best run of each group is underlined. Runs shorter than the minimum length (default 5%) are left out, so 17-18 x102 does not clutter the list
 - **Counters**: write percents (e.g. `25, 50, 75`) and every post gets a line like `25%+ x3` = how many runs from 0% reached 25% or more this session. Only the percents that the current run reached are shown

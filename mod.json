@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v4.0.0",
+	"version": "v5.0.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -163,7 +163,7 @@
 		"today-title": {
 			"type": "title",
 			"name": "Today's runs and counters",
-			"description": "The \"Today\" tab of the mod window has a button that sends all runs of this session to your channels."
+			"description": "The Settings tab of the mod window (section \"Runs of this session\") has a button that sends all runs of this session to your channels."
 		},
 		"thresholds": {
 			"type": "string",
