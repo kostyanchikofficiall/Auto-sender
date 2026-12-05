@@ -1,3 +1,10 @@
+# v6.1.0
+- **New best message**: a run from 0% that beats your best uses its own template (`New best message` in settings): "Player just got new best on Level! 71%! (Old record 35%)" followed by the usual stats, thresholds and hashtag. New placeholder `{oldBest}`
+- **Summary**: removed "Furthest before the win". "Attempts from 0%: N" and "Most often at" now count only runs that started at 0%
+- **Screenshot delay**: Settings -> Screenshots, in ms (0 = off, default 100) for every screenshot, so hitboxes drawn on death by other mods appear
+- **Beaten in how many runs?** button (Settings): shows the chain of runs in a window with a Send button; if the history has a gap it says where the chain breaks
+- Fix: the screenshot of a completed level could be lost while the text still arrived (encoder busy / capture failed). Now it waits for the encoder and retries the capture; if the picture is impossible, the text is still sent
+
 # v6.0.0
 - **Summary after beating a level**: right after the completion screenshot a text message follows with attempts and time, best from 0%, the furthest percent reached before the win, and where you died most often (top 5). Each part can be switched off in Settings
 - **New best**: a run from 0% that beats your best percent gets a line "New best: 54% (was 49%)" (`{record}` placeholder, switch in Settings)

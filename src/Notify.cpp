@@ -176,12 +176,15 @@ namespace {
         }
     }
 
+    void pushText(std::vector<Service> const& services, std::string const& tg, std::string const& dc);
+
     void enqueue(
         ByteVector jpeg, std::string const& caption, std::vector<Service> const& services,
         std::optional<notify::Followup> const& followup
     ) {
         if (jpeg.empty() || jpeg.size() > PHOTO_LIMIT) {
-            log::warn("Screenshot is empty or larger than 8 MiB, dropped");
+            log::warn("Notifier: screenshot is empty or larger than 8 MiB, sending the text only");
+            pushText(services, notify::escapeHtml(caption), caption);
         }
         else {
             auto shared = std::make_shared<ByteVector>(std::move(jpeg));
@@ -279,27 +282,55 @@ namespace {
         );
         return out;
     }
-}
 
-namespace notify {
-    void sendScreenshot(std::string caption, std::optional<Followup> followup) {
-        std::vector<Service> services;
-        for (auto service : { Service::Telegram, Service::Discord }) {
-            if (cfg::serviceReady(service)) services.push_back(service);
+    // Text-only jobs for every channel: `tg` for Telegram (HTML), `dc` for Discord.
+    void pushText(std::vector<Service> const& services, std::string const& tg, std::string const& dc) {
+        for (auto service : services) {
+            for (auto const& chat : cfg::chatIDs(service)) {
+                if (s_queue.size() >= MAX_QUEUE) return;
+                s_queue.push_back({ nullptr, tg, service, chat, dc });
+            }
         }
-        if (services.empty()) {
-            notifyError("Notifier: no service is set up (open the pause menu -> Telegram button)");
-            return;
-        }
+    }
+
+    void captureAndSend(
+        std::string caption, std::optional<notify::Followup> followup, std::vector<Service> services, int attempt
+    ) {
         if (s_encoding.load() >= MAX_ENCODING) {
-            log::warn("Previous screenshots are still being encoded, frame dropped");
+            // never lose the message: wait for the encoder, then give up on the picture only
+            if (attempt < 30) {
+                std::thread([caption = std::move(caption), followup = std::move(followup),
+                             services = std::move(services), attempt]() mutable {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                    geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
+                                              services = std::move(services), attempt]() mutable {
+                        captureAndSend(std::move(caption), std::move(followup), std::move(services), attempt + 1);
+                    });
+                }).detach();
+                return;
+            }
+            log::warn("Notifier: encoder stuck, sending the text only");
+            pushText(services, notify::escapeHtml(caption), caption);
+            if (followup) pushText(services, followup->telegramHtml, followup->discordText);
+            sendNext();
             return;
         }
 
         auto raw = capture();
         if (!raw) {
-            log::error("Screenshot capture failed");
-            enqueue({}, caption, services, followup); // the follow-up text still goes out
+            log::error("Notifier: screenshot capture failed (try {})", attempt + 1);
+            if (attempt < 3) {
+                // try again on the next frame
+                geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
+                                          services = std::move(services), attempt]() mutable {
+                    captureAndSend(std::move(caption), std::move(followup), std::move(services), attempt + 1);
+                });
+                return;
+            }
+            // last resort: the text must not be lost
+            pushText(services, notify::escapeHtml(caption), caption);
+            if (followup) pushText(services, followup->telegramHtml, followup->discordText);
+            sendNext();
             return;
         }
 
@@ -315,6 +346,34 @@ namespace notify {
                     enqueue(std::move(jpeg), caption, services, followup);
                 }
             );
+        }).detach();
+    }
+}
+
+namespace notify {
+    void sendScreenshot(std::string caption, std::optional<Followup> followup) {
+        std::vector<Service> services;
+        for (auto service : { Service::Telegram, Service::Discord }) {
+            if (cfg::serviceReady(service)) services.push_back(service);
+        }
+        if (services.empty()) {
+            notifyError("Notifier: no service is set up (open the pause menu -> Telegram button)");
+            return;
+        }
+
+        // A short delay lets other mods (hitboxes on death) draw before the picture is taken.
+        auto delay = cfg::setting<int64_t>("screenshot-delay-ms");
+        if (delay <= 0) {
+            captureAndSend(std::move(caption), std::move(followup), std::move(services), 0);
+            return;
+        }
+        std::thread([delay, caption = std::move(caption), followup = std::move(followup),
+                     services = std::move(services)]() mutable {
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+            geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
+                                      services = std::move(services)]() mutable {
+                captureAndSend(std::move(caption), std::move(followup), std::move(services), 0);
+            });
         }).detach();
     }
 

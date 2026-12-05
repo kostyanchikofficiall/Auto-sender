@@ -32,6 +32,8 @@ protected:
     void updateProgView();
     size_t progPages() const;
     void sendToday();
+    void showBeat();
+    void sendBeat();
     void showPreview();
     void refreshInfo();
     void addProg();
@@ -67,9 +69,9 @@ protected:
     bool m_summaryOn = true;
     bool m_summaryTime = true;
     bool m_summaryRecords = true;
-    bool m_summaryFurthest = true;
     bool m_summaryDeaths = true;
     int m_autoMinutes = 0;
+    int m_screenshotDelay = 100;
     int m_bestPercent = 0; // best percent of the level before this session
     int m_progMin = 2;
     int m_progMax = 8;

@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v6.0.0",
+	"version": "v6.1.0",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -93,6 +93,20 @@
 			"name": "Level complete message",
 			"description": "See Messages for placeholders",
 			"default": "{player} beat {level}!{statsText}"
+		},
+		"text-record": {
+			"type": "string",
+			"name": "New best message",
+			"description": "A run from 0% that beats your best percent. Extra placeholder: {oldBest}",
+			"default": "{player} just got new best on {level}! {percent}%! (Old record {oldBest}%){statsText}"
+		},
+		"screenshot-delay-ms": {
+			"type": "int",
+			"name": "Screenshot delay (ms)",
+			"description": "Wait this long before taking a screenshot (so other mods, e.g. hitboxes on death, can draw). 0 = off",
+			"default": 100,
+			"min": 0,
+			"max": 2000
 		},
 		"text-prog": {
 			"type": "string",
@@ -184,11 +198,6 @@
 		"summary-records": {
 			"type": "bool",
 			"name": "Summary: best from 0%",
-			"default": true
-		},
-		"summary-furthest": {
-			"type": "bool",
-			"name": "Summary: furthest percent before the win",
 			"default": true
 		},
 		"summary-deaths": {

@@ -6,14 +6,20 @@
 
 #include <Geode/Geode.hpp>
 
+#include <algorithm>
 #include <cctype>
 
 using namespace geode::prelude;
 
 namespace message {
     std::string build(Info const& in) {
+        // a run from 0% that beats the best percent gets its own message
+        bool newBest = cfg::setting<bool>("show-record") && in.fromZero && !in.completed
+            && in.previousBest >= 0 && in.endInt > in.previousBest;
+
         std::string templ;
-        if (in.completed && in.isProg) templ = cfg::setting<std::string>("text-prog");
+        if (newBest) templ = cfg::setting<std::string>("text-record");
+        else if (in.completed && in.isProg) templ = cfg::setting<std::string>("text-prog");
         else if (in.completed && in.fromZero) templ = cfg::setting<std::string>("text-beat");
         else if (in.fromZero) templ = cfg::setting<std::string>("text-death");
         else templ = cfg::setting<std::string>("text-run");
@@ -50,19 +56,14 @@ namespace message {
 
         // "New best: 54% (was 49%)": only for runs from 0% that beat the best percent
         std::string recordText;
-        if (cfg::setting<bool>("show-record") && in.fromZero && !in.completed
-            && in.previousBest >= 0 && in.endInt > in.previousBest) {
-            recordText = in.previousBest > 0
-                ? fmt::format("New best: {}% (was {}%)", in.endInt, in.previousBest)
-                : fmt::format("New best: {}%", in.endInt);
-        }
+        if (newBest) recordText = fmt::format("New best: {}% (was {}%)", in.endInt, in.previousBest);
 
         bool thresholdsInTemplate = templ.find("{thresholds}") != std::string::npos;
-        bool recordInTemplate = templ.find("{record}") != std::string::npos;
 
         auto caption = cfg::fillTemplate(templ, {
             { "thresholds", thresholdsText },
             { "record", recordText },
+            { "oldBest", std::to_string(std::max(0, in.previousBest)) },
             { "player", cfg::playerName() },
             { "level", in.level },
             { "percent", in.endText },
@@ -85,7 +86,6 @@ namespace message {
         });
 
         if (!thresholdsText.empty() && !thresholdsInTemplate) caption += "\n" + thresholdsText;
-        if (!recordText.empty() && !recordInTemplate) caption += "\n" + recordText;
 
         // hashtags go last; the text is shortened first so they are never cut off
         if (!tags.empty()) {

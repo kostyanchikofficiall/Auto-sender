@@ -101,9 +101,9 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_summaryOn = cfg::setting<bool>("summary-enabled");
     m_summaryTime = cfg::setting<bool>("summary-attempts-time");
     m_summaryRecords = cfg::setting<bool>("summary-records");
-    m_summaryFurthest = cfg::setting<bool>("summary-furthest");
     m_summaryDeaths = cfg::setting<bool>("summary-deaths");
     m_autoMinutes = static_cast<int>(cfg::setting<int64_t>("auto-send-minutes"));
+    m_screenshotDelay = static_cast<int>(cfg::setting<int64_t>("screenshot-delay-ms"));
     m_bestPercent = layer->m_level->m_normalPercent.value();
     m_progMin = static_cast<int>(cfg::setting<int64_t>("prog-min-runs"));
     m_progMax = static_cast<int>(cfg::setting<int64_t>("prog-max-runs"));
@@ -400,7 +400,6 @@ void NotifierPopup::buildSettingsTab() {
         Flag{ "Send a summary message after the win", &NotifierPopup::m_summaryOn },
         Flag{ "Attempts and time", &NotifierPopup::m_summaryTime },
         Flag{ "Best from 0%", &NotifierPopup::m_summaryRecords },
-        Flag{ "Furthest percent before the win", &NotifierPopup::m_summaryFurthest },
         Flag{ "Where you died most often", &NotifierPopup::m_summaryDeaths },
     }) {
         auto value = flag.value;
@@ -491,6 +490,22 @@ void NotifierPopup::buildSettingsTab() {
         })
     }, W - 45.f, 0.f);
     note("Only when there are new runs since the last auto-send.");
+
+    // ---------------- Beaten in N runs ----------------
+    section("How the level was beaten");
+    button("Beaten in how many runs?", "goldFont.fnt", "GJ_button_01.png", .7f, [this]() { this->showBeat(); });
+    note("Shows the chain of runs and lets you send it (no screenshot).");
+
+    // ---------------- Screenshots ----------------
+    section("Screenshots");
+    inputRow("Delay before a screenshot (ms, 0 = off)", {
+        numeric(m_screenshotDelay, 4, 54.f, [this](int v) {
+            if (m_screenshotDelay == v) return;
+            m_screenshotDelay = v;
+            this->markDirty();
+        })
+    }, W - 45.f, 0.f);
+    note("Lets other mods (hitboxes on death) draw first. ~100 is a good start.");
 
     // ---------------- Preview ----------------
     section("Preview");
@@ -612,6 +627,29 @@ void NotifierPopup::buildServicesTab() {
     }
 }
 
+void NotifierPopup::showBeat() {
+    auto info = report::beatInfo(m_key);
+    std::string title = info.beaten ? "Beaten in " + std::to_string(info.count) + (info.count == 1 ? " run" : " runs") : "Not beaten yet";
+    if (!info.beaten) {
+        FLAlertLayer::create(nullptr, title.c_str(), info.text, "OK", nullptr, 400.f)->show();
+        return;
+    }
+    createQuickPopup(
+        title.c_str(), info.runs, "Close", "Send",
+        [self = Ref(this)](auto, bool send) {
+            if (send) self->sendBeat();
+        }
+    );
+}
+
+void NotifierPopup::sendBeat() {
+    this->setStatus("Sending...", { 255, 255, 255 });
+    report::sendBeat(m_key, m_levelName, m_realAttempts, [self = Ref(this)](bool ok, std::string error) {
+        if (ok) self->setStatus("Sent!", { 120, 255, 120 });
+        else self->setStatus(error, { 255, 110, 110 });
+    });
+}
+
 void NotifierPopup::sendToday() {
     int minLength = std::clamp(m_todayMin, 0, 100);
     this->setStatus("Sending today's runs...", { 255, 255, 255 });
@@ -627,7 +665,8 @@ void NotifierPopup::sendToday() {
 void NotifierPopup::showPreview() {
     if (m_dirty && !this->save()) return; // the preview shows the saved settings
 
-    auto build = [&](bool completed, bool fromZero, bool isProg, int start, int end, int session, int total) {
+    auto build = [&](bool completed, bool fromZero, bool isProg, int start, int end, int session, int total,
+                     bool newBest = false) {
         message::Info info;
         info.key = m_key;
         info.level = m_levelName;
@@ -643,12 +682,13 @@ void NotifierPopup::showPreview() {
         info.countSession = session;
         info.countTotal = total;
         info.attemptsReal = m_realAttempts;
-        info.previousBest = std::max(0, end - 5); // so the sample shows "New best"
+        info.previousBest = newBest ? std::max(0, end - 19) : end + 5;
         return message::build(info);
     };
 
     std::string text;
     text += "<cy>Death from 0%</c>\n" + build(false, true, false, 0, 54, 2, 19) + "\n\n";
+    text += "<cy>New best from 0%</c>\n" + build(false, true, false, 0, 71, 1, 1, true) + "\n\n";
     text += "<cy>Run from a start position</c>\n" + build(false, false, false, 20, 54, 2, 19) + "\n\n";
     text += "<cy>Level beaten</c>\n" + build(true, true, false, 0, 100, 1, 1) + "\n\n";
     text += "<cy>Level beaten in several runs</c>\n" + build(true, false, true, 50, 100, 1, 1);
@@ -934,10 +974,11 @@ bool NotifierPopup::save() {
     mod->setSettingValue<bool>("summary-enabled", m_summaryOn);
     mod->setSettingValue<bool>("summary-attempts-time", m_summaryTime);
     mod->setSettingValue<bool>("summary-records", m_summaryRecords);
-    mod->setSettingValue<bool>("summary-furthest", m_summaryFurthest);
     mod->setSettingValue<bool>("summary-deaths", m_summaryDeaths);
     m_autoMinutes = std::clamp(m_autoMinutes, 0, 1440);
     mod->setSettingValue<int64_t>("auto-send-minutes", m_autoMinutes);
+    m_screenshotDelay = std::clamp(m_screenshotDelay, 0, 2000);
+    mod->setSettingValue<int64_t>("screenshot-delay-ms", m_screenshotDelay);
     mod->setSettingValue<int64_t>("prog-min-runs", m_progMin);
     mod->setSettingValue<int64_t>("prog-max-runs", m_progMax);
     mod->setSettingValue<bool>("show-playtime", m_showPlaytime);

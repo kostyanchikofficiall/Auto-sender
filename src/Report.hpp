@@ -12,8 +12,22 @@ namespace report {
         geode::Function<void(bool, std::string)> callback
     );
 
-    // Summary after a completion (attempts, time, records, furthest percent, deaths). `html` = Telegram.
+    // Summary after a completion (attempts, time, records, deaths from 0%). `html` = Telegram.
     std::string summary(
         std::string const& key, std::string const& levelName, int attemptsReal, int bestBefore, bool html
+    );
+
+    struct BeatInfo {
+        bool beaten = false;
+        int count = 0;
+        std::string runs; // "0-27, 24-46, ..."
+        std::string text; // one line for the window
+    };
+    // How many runs it took to beat the level (from the recorded runs).
+    BeatInfo beatInfo(std::string const& key);
+    // Sends the "beat in N runs" message (no screenshot). Calls back with an error if not beaten.
+    void sendBeat(
+        std::string const& key, std::string const& levelName, int attemptsReal,
+        geode::Function<void(bool, std::string)> callback
     );
 }

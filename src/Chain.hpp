@@ -80,6 +80,48 @@ namespace chain {
         return result;
     }
 
+    // How the level was beaten: the fewest recorded runs that lead from 0% to a run ending at 100%.
+    // `runs` includes the final run. If there is no such chain, `stuckAt` is the furthest percent
+    // that can be reached from 0% with the recorded runs (the gap starts there).
+    struct Beat {
+        bool beaten = false;
+        bool anyFinish = false; // some run ending at 100% is recorded
+        std::vector<Run> runs;
+        int stuckAt = 0;
+    };
+
+    inline Beat beat(History const& history, int minLength) {
+        Beat out;
+        int lowestFinishStart = 101;
+        for (auto const& [run, count] : history) {
+            if (run.second < 100) continue;
+            out.anyFinish = true;
+            lowestFinishStart = std::min(lowestFinishStart, run.first);
+            auto chain = cover(history, minLength, run.first);
+            if (!chain) continue;
+            if (!out.beaten || chain->size() + 1 < out.runs.size()) {
+                out.beaten = true;
+                out.runs = *chain;
+                out.runs.push_back({ run.first, run.second });
+            }
+        }
+        if (!out.beaten && out.anyFinish) {
+            int reached = 0;
+            while (true) {
+                int bestEnd = reached;
+                for (auto const& [run, count] : history) {
+                    int s = run.first, e = run.second;
+                    if (e >= 100 || e - s < minLength) continue;
+                    if (s <= reached && e > bestEnd) bestEnd = e;
+                }
+                if (bestEnd <= reached) break;
+                reached = bestEnd;
+            }
+            out.stuckAt = reached;
+        }
+        return out;
+    }
+
     inline std::string describe(std::vector<Run> const& runs) {
         std::string out;
         for (size_t i = 0; i < runs.size(); i++) {
