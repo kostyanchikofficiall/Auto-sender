@@ -173,7 +173,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
 
         bool practice = m_isPracticeMode;
         // Reaching 100% in practice mode or from a start position is not a win: it is reported
-        // like any other run and kept out of the history, so it never counts as "beaten".
+        // like any other run (it is still saved in the history, so it can be used in progs).
         bool realWin = completed && !practice && startPos.activeRow == 0;
         bool fakeWin = completed && !realWin;
         if (fakeWin) completed = false;
@@ -187,8 +187,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         // Every run is remembered (even for disabled levels), so counters and progs are complete.
         int startInt = static_cast<int>(std::floor(std::clamp<double>(start, 0.0, 100.0)));
         int endInt = completed ? 100 : static_cast<int>(std::floor(std::clamp<double>(rawEnd, 0.0, 100.0)));
-        history::Counts counts{};
-        if (!fakeWin) counts = history::record(key, startInt, endInt);
+        auto counts = history::record(key, startInt, endInt);
 
         auto config = cfg::load(key, startPos.percents.size() + 1);
         auto skip = [&](char const* reason) {

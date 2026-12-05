@@ -1,7 +1,10 @@
-# v6.1.1 (fixes included in 6.1.0 notes below)
+# v6.1.2
+- Fix: runs that reach 100% in practice or from a start position are saved in the history again
+
+# v6.1.1
 
 # v6.1.0
-- Fix: reaching 100% in practice mode or from a start position was treated as beating the level. It is now an ordinary run (no "beat" message, no summary, not saved as a win in the history)
+- Fix: reaching 100% in practice mode or from a start position was treated as beating the level. It is now an ordinary run (no "beat" message, no summary; it is still saved in the history)
 - **New best message**: a run from 0% that beats your best uses its own template (`New best message` in settings): "Player just got new best on Level! 71%! (Old record 35%)" followed by the usual stats, thresholds and hashtag. New placeholder `{oldBest}`
 - **Summary**: removed "Furthest before the win". "Attempts from 0%: N" and "Most often at" now count only runs that started at 0%
 - **Screenshot delay**: Settings -> Screenshots, in ms (0 = off, default 100) for every screenshot, so hitboxes drawn on death by other mods appear
