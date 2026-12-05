@@ -2,6 +2,8 @@
 #include "History.hpp"
 #include "NotifierPopup.hpp"
 #include "Notify.hpp"
+#include "Message.hpp"
+#include "Report.hpp"
 #include "Stats.hpp"
 #include "Today.hpp"
 
@@ -14,6 +16,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <thread>
 
 using namespace geode::prelude;
@@ -21,7 +24,44 @@ using namespace geode::prelude;
 namespace {
     // Caption for a completed level; the screenshot is taken once the end screen is shown.
     std::optional<std::string> s_pendingComplete;
+    std::optional<notify::Followup> s_pendingFollowup; // summary text sent after the completion photo
     int s_completeToken = 0; // identifies the latest completion (for the fallback timer)
+
+    // Auto-send of this session's runs every N minutes (only when something new happened).
+    void autoSend(std::string const& key, std::string const& levelName) {
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point lastCheck = Clock::now();
+        static Clock::time_point lastSend = Clock::now();
+        static bool armed = false;
+        static std::map<std::string, int> sentCount; // runs of each level at the last auto-send
+
+        auto now = Clock::now();
+        if (now - lastCheck < std::chrono::seconds(1)) return;
+        lastCheck = now;
+
+        auto minutes = cfg::setting<int64_t>("auto-send-minutes");
+        if (minutes <= 0) {
+            armed = false;
+            return;
+        }
+        if (!armed) {
+            armed = true;
+            lastSend = now;
+            return;
+        }
+        if (now - lastSend < std::chrono::minutes(minutes)) return;
+        lastSend = now;
+
+        int total = 0;
+        for (auto const& run : history::sessionRuns(key)) total += run.count;
+        if (total <= sentCount[key]) return;
+
+        auto minLength = static_cast<int>(cfg::setting<int64_t>("today-min-length"));
+        bool sent = report::sendToday(key, levelName, minLength, [](bool ok, std::string error) {
+            if (!ok) log::warn("Notifier: auto-send failed: {}", error);
+        });
+        if (sent) sentCount[key] = total;
+    }
 
     // The pause menu is a child of the scene (or of the PlayLayer itself).
     bool pauseVisible(PlayLayer* layer) {
@@ -64,6 +104,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         fields->deathHandled = false;
         fields->inCollision = false;
         s_pendingComplete.reset();
+        s_pendingFollowup.reset();
     }
 
     // NOTE: PlayLayer has no update() of its own in the bindings, an override of it would never be
@@ -76,6 +117,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         // not on the end screen
         bool counting = !m_hasCompletedLevel && !pauseVisible(this);
         stats::tick(fields->statsKey, counting);
+        autoSend(fields->statsKey, m_level ? std::string(m_level->m_levelName) : std::string());
     }
 
     void onQuit() {
@@ -187,83 +229,36 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             }
         }
 
-        std::string templ;
-        if (completed && isProg) templ = cfg::setting<std::string>("text-prog");
-        else if (completed && fromZero) templ = cfg::setting<std::string>("text-beat");
-        else if (fromZero) templ = cfg::setting<std::string>("text-death");
-        else templ = cfg::setting<std::string>("text-run");
-
-        bool showSession = cfg::setting<bool>("show-count-session");
-        bool showTotal = cfg::setting<bool>("show-count-total");
-        std::string countsText;
-        if (showSession && showTotal) countsText = fmt::format(" x{} (total x{})", counts.session, counts.total);
-        else if (showSession) countsText = fmt::format(" x{}", counts.session);
-        else if (showTotal) countsText = fmt::format(" (total x{})", counts.total);
-
-        int attempts = m_level->m_attempts.value();
-        auto snap = stats::snapshot(key, attempts);
-
-        // old-style placeholder, now includes the manual bonus
-        std::string attemptsText = cfg::setting<bool>("show-attempts")
-            ? fmt::format(" Attempts: {}", snap.attemptsTotal) : std::string();
-        // "Attempts: 9182 (+391 today), playtime: 29h 05m (+3h 39m today)"
-        std::string statsLine = stats::line(snap);
-        std::string statsText = statsLine.empty() ? std::string() : "\n" + statsLine;
-
-        // one hashtag, exactly as typed by the user; goes last on its own line
-        auto tags = cfg::setting<std::string>("hashtag");
-        while (!tags.empty() && std::isspace(static_cast<unsigned char>(tags.back()))) tags.pop_back();
-        size_t tagStart = 0;
-        while (tagStart < tags.size() && std::isspace(static_cast<unsigned char>(tags[tagStart]))) tagStart++;
-        tags.erase(0, tagStart);
-
-        // "25%+ x3": runs from 0% of this session that reached the configured percents
-        std::string thresholdsText;
-        if (startInt == 0) {
-            auto thresholds = today::parseThresholds(cfg::setting<std::string>("thresholds"));
-            thresholdsText = today::thresholdLine(history::sessionRuns(key), thresholds, endInt);
-        }
-        bool thresholdsInTemplate = templ.find("{thresholds}") != std::string::npos;
-
-        auto caption = cfg::fillTemplate(templ, {
-            { "thresholds", thresholdsText },
-            { "player", cfg::playerName() },
-            { "level", std::string(m_level->m_levelName) },
-            { "percent", endText },
-            { "start", startText },
-            { "end", endText },
-            { "count", std::to_string(counts.session) },
-            { "total", std::to_string(counts.total) },
-            { "attempts", std::to_string(snap.attemptsTotal) },
-            { "attemptsReal", std::to_string(snap.attemptsReal) },
-            { "attemptsToday", std::to_string(snap.attemptsToday) },
-            { "attemptsText", attemptsText },
-            { "playtime", stats::duration(snap.playtime) },
-            { "playtimeToday", stats::duration(snap.playtimeToday) },
-            { "sessionTime", stats::duration(snap.session) },
-            { "stats", statsLine },
-            { "statsText", statsText },
-            { "counts", countsText },
-            { "runs", runsText },
-            { "progcount", std::to_string(progCount) },
-        });
-
-        if (!thresholdsText.empty() && !thresholdsInTemplate) caption += "\n" + thresholdsText;
-
-        // hashtags go last; the text is shortened first so they are never cut off
-        if (!tags.empty()) {
-            constexpr size_t LIMIT = 1000; // Telegram caption limit is 1024
-            if (caption.size() + tags.size() + 1 > LIMIT && tags.size() + 1 < LIMIT) {
-                size_t cut = LIMIT - tags.size() - 1;
-                while (cut > 0 && (static_cast<unsigned char>(caption[cut]) & 0xC0) == 0x80) cut--;
-                caption.resize(cut);
-            }
-            caption += "\n" + tags;
-        }
+        message::Info info;
+        info.key = key;
+        info.level = std::string(m_level->m_levelName);
+        info.startInt = startInt;
+        info.endInt = endInt;
+        info.startText = startText;
+        info.endText = endText;
+        info.completed = completed;
+        info.fromZero = fromZero;
+        info.isProg = isProg;
+        info.runsText = runsText;
+        info.progCount = progCount;
+        info.countSession = counts.session;
+        info.countTotal = counts.total;
+        info.attemptsReal = m_level->m_attempts.value();
+        info.previousBest = previousBest;
+        auto caption = message::build(info);
 
         if (completed) {
             log::info("Notifier: completion message ready ({}), waiting for the end screen", isProg ? "prog" : "normal");
             s_pendingComplete = std::move(caption);
+            s_pendingFollowup.reset();
+            if (cfg::setting<bool>("summary-enabled")) {
+                auto levelName = std::string(m_level->m_levelName);
+                int attempts = m_level->m_attempts.value();
+                s_pendingFollowup = notify::Followup{
+                    report::summary(key, levelName, attempts, previousBest, true),
+                    report::summary(key, levelName, attempts, previousBest, false),
+                };
+            }
             // The end screen sends it. If that screen never appears (practice / test modes of some
             // levels), send it anyway a few seconds later.
             int token = ++s_completeToken;
@@ -274,7 +269,9 @@ class $modify(NotifierPlayLayer, PlayLayer) {
                     log::info("Notifier: no end screen appeared, sending the completion message now");
                     auto text = std::move(*s_pendingComplete);
                     s_pendingComplete.reset();
-                    notify::sendScreenshot(std::move(text));
+                    auto followup = std::move(s_pendingFollowup);
+                    s_pendingFollowup.reset();
+                    notify::sendScreenshot(std::move(text), std::move(followup));
                 });
             }).detach();
         }
@@ -291,12 +288,14 @@ class $modify(NotifierEndLevelLayer, EndLevelLayer) {
 
         auto caption = std::move(*s_pendingComplete);
         s_pendingComplete.reset();
+        auto followup = std::move(s_pendingFollowup);
+        s_pendingFollowup.reset();
 
         // wait for the drop-down animation to finish
         this->runAction(CCSequence::create(
             CCDelayTime::create(1.f),
-            CallFuncExt::create([caption = std::move(caption)]() mutable {
-                notify::sendScreenshot(caption);
+            CallFuncExt::create([caption = std::move(caption), followup = std::move(followup)]() mutable {
+                notify::sendScreenshot(caption, followup);
             }),
             nullptr
         ));

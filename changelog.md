@@ -1,3 +1,11 @@
+# v6.0.0
+- **Summary after beating a level**: right after the completion screenshot a text message follows with attempts and time, best from 0%, the furthest percent reached before the win, and where you died most often (top 5). Each part can be switched off in Settings
+- **New best**: a run from 0% that beats your best percent gets a line "New best: 54% (was 49%)" (`{record}` placeholder, switch in Settings)
+- **Preview**: Settings -> Preview shows how every message type looks with your current settings (unsaved changes are saved first)
+- **Auto-send**: "Auto-send every N minutes" sends the runs of this session (same as the Today button) while you play, only if there are new runs
+- Code: message building moved to `Message.cpp`, reports to `Report.cpp`
+- Different channels for different messages: postponed
+
 # v5.0.3
 - Fix: the completion message (including "beat in N runs") could be lost when the end screen never appeared (practice / start position runs). It is now sent 4 seconds later if the end screen did not send it
 - The Geode log now says why a run was not sent ("Notifier: run 89-100 (completed) not sent: ...") and when a completion message is ready

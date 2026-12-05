@@ -32,6 +32,7 @@ protected:
     void updateProgView();
     size_t progPages() const;
     void sendToday();
+    void showPreview();
     void refreshInfo();
     void addProg();
     void markDirty();
@@ -62,6 +63,14 @@ protected:
     bool m_showSession = true;
     bool m_showTotal = true;
     bool m_showProgs = true;
+    bool m_showRecord = true;
+    bool m_summaryOn = true;
+    bool m_summaryTime = true;
+    bool m_summaryRecords = true;
+    bool m_summaryFurthest = true;
+    bool m_summaryDeaths = true;
+    int m_autoMinutes = 0;
+    int m_bestPercent = 0; // best percent of the level before this session
     int m_progMin = 2;
     int m_progMax = 8;
 

@@ -1,6 +1,8 @@
 #include "NotifierPopup.hpp"
 #include "History.hpp"
+#include "Message.hpp"
 #include "Notify.hpp"
+#include "Report.hpp"
 #include "Stats.hpp"
 #include "Today.hpp"
 
@@ -95,6 +97,14 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_showSession = cfg::setting<bool>("show-count-session");
     m_showTotal = cfg::setting<bool>("show-count-total");
     m_showProgs = cfg::setting<bool>("show-progs");
+    m_showRecord = cfg::setting<bool>("show-record");
+    m_summaryOn = cfg::setting<bool>("summary-enabled");
+    m_summaryTime = cfg::setting<bool>("summary-attempts-time");
+    m_summaryRecords = cfg::setting<bool>("summary-records");
+    m_summaryFurthest = cfg::setting<bool>("summary-furthest");
+    m_summaryDeaths = cfg::setting<bool>("summary-deaths");
+    m_autoMinutes = static_cast<int>(cfg::setting<int64_t>("auto-send-minutes"));
+    m_bestPercent = layer->m_level->m_normalPercent.value();
     m_progMin = static_cast<int>(cfg::setting<int64_t>("prog-min-runs"));
     m_progMax = static_cast<int>(cfg::setting<int64_t>("prog-max-runs"));
 
@@ -361,6 +371,7 @@ void NotifierPopup::buildSettingsTab() {
         Flag{ "Show run count: this session (x2)", &NotifierPopup::m_showSession },
         Flag{ "Show run count: all time (total x19)", &NotifierPopup::m_showTotal },
         Flag{ "Show progs (beaten in several runs)", &NotifierPopup::m_showProgs },
+        Flag{ "Show \"New best\" (run from 0%)", &NotifierPopup::m_showRecord },
     }) {
         auto value = flag.value;
         toggle(flag.label, this->*value, [this, value](bool on) {
@@ -382,6 +393,23 @@ void NotifierPopup::buildSettingsTab() {
         }),
     }, W - 90.f, 45.f);
     note("Allowed range 2-20. A level beaten in more runs gets the normal message.");
+
+    // ---------------- Summary ----------------
+    section("Summary after beating a level");
+    for (auto flag : {
+        Flag{ "Send a summary message after the win", &NotifierPopup::m_summaryOn },
+        Flag{ "Attempts and time", &NotifierPopup::m_summaryTime },
+        Flag{ "Best from 0%", &NotifierPopup::m_summaryRecords },
+        Flag{ "Furthest percent before the win", &NotifierPopup::m_summaryFurthest },
+        Flag{ "Where you died most often", &NotifierPopup::m_summaryDeaths },
+    }) {
+        auto value = flag.value;
+        toggle(flag.label, this->*value, [this, value](bool on) {
+            if (this->*value == on) return;
+            this->*value = on;
+            this->markDirty();
+        });
+    }
 
     // ---------------- Stats ----------------
     section("Attempts and playtime (this level)");
@@ -455,6 +483,19 @@ void NotifierPopup::buildSettingsTab() {
     note("Reaching a percent from 0% adds e.g. \"25%+ x3\" to the message.");
     button("Send today's runs", "goldFont.fnt", "GJ_button_01.png", .7f, [this]() { this->sendToday(); });
     note("Sends this level's runs since launch (no screenshot).");
+    inputRow("Auto-send every N minutes (0 = off)", {
+        numeric(m_autoMinutes, 4, 54.f, [this](int v) {
+            if (m_autoMinutes == v) return;
+            m_autoMinutes = v;
+            this->markDirty();
+        })
+    }, W - 45.f, 0.f);
+    note("Only when there are new runs since the last auto-send.");
+
+    // ---------------- Preview ----------------
+    section("Preview");
+    button("Show preview of the messages", "bigFont.fnt", "GJ_button_02.png", .5f, [this]() { this->showPreview(); });
+    note("Uses the saved settings: unsaved changes are saved first.");
 
     // ---------------- layout ----------------
     float total = 8.f;
@@ -572,37 +613,49 @@ void NotifierPopup::buildServicesTab() {
 }
 
 void NotifierPopup::sendToday() {
-    auto runs = history::sessionRuns(m_key);
     int minLength = std::clamp(m_todayMin, 0, 100);
-
-    auto body = [&](today::Style style) { return today::format(runs, minLength, style); };
-    if (body(today::Style::Plain).empty()) {
-        this->setStatus(fmt::format("No runs of {}%+ length this session yet", minLength), { 255, 200, 80 });
-        return;
-    }
-
-    auto header = [&](bool html) {
-        auto text = cfg::fillTemplate(cfg::setting<std::string>("text-today"), {
-            { "player", cfg::playerName() },
-            { "level", m_levelName },
-        });
-        return html ? notify::escapeHtml(text) : text;
-    };
-    auto telegram = header(true) + "\n" + body(today::Style::Telegram);
-    auto discord = header(false) + "\n" + body(today::Style::Discord);
-
-    auto hashtag = cfg::setting<std::string>("hashtag");
-    while (!hashtag.empty() && std::isspace(static_cast<unsigned char>(hashtag.back()))) hashtag.pop_back();
-    if (!hashtag.empty()) {
-        telegram += "\n\n" + notify::escapeHtml(hashtag);
-        discord += "\n\n" + hashtag;
-    }
-
     this->setStatus("Sending today's runs...", { 255, 255, 255 });
-    notify::sendText(std::move(telegram), std::move(discord), [self = Ref(this)](bool ok, std::string error) {
+    bool sent = report::sendToday(m_key, m_levelName, minLength, [self = Ref(this)](bool ok, std::string error) {
         if (ok) self->setStatus("Today's runs sent!", { 120, 255, 120 });
         else self->setStatus(error, { 255, 110, 110 });
     });
+    if (!sent) {
+        this->setStatus(fmt::format("No runs of {}%+ length this session yet", minLength), { 255, 200, 80 });
+    }
+}
+
+void NotifierPopup::showPreview() {
+    if (m_dirty && !this->save()) return; // the preview shows the saved settings
+
+    auto build = [&](bool completed, bool fromZero, bool isProg, int start, int end, int session, int total) {
+        message::Info info;
+        info.key = m_key;
+        info.level = m_levelName;
+        info.startInt = start;
+        info.endInt = end;
+        info.startText = std::to_string(start);
+        info.endText = std::to_string(end);
+        info.completed = completed;
+        info.fromZero = fromZero;
+        info.isProg = isProg;
+        info.runsText = isProg ? "0-34, 25-76, 50-100" : fmt::format("{}-{}", start, end);
+        info.progCount = isProg ? 3 : 1;
+        info.countSession = session;
+        info.countTotal = total;
+        info.attemptsReal = m_realAttempts;
+        info.previousBest = std::max(0, end - 5); // so the sample shows "New best"
+        return message::build(info);
+    };
+
+    std::string text;
+    text += "<cy>Death from 0%</c>\n" + build(false, true, false, 0, 54, 2, 19) + "\n\n";
+    text += "<cy>Run from a start position</c>\n" + build(false, false, false, 20, 54, 2, 19) + "\n\n";
+    text += "<cy>Level beaten</c>\n" + build(true, true, false, 0, 100, 1, 1) + "\n\n";
+    text += "<cy>Level beaten in several runs</c>\n" + build(true, false, true, 50, 100, 1, 1);
+    if (m_summaryOn) {
+        text += "\n\n<cy>Summary after the win</c>\n" + report::summary(m_key, m_levelName, m_realAttempts, m_bestPercent, false);
+    }
+    FLAlertLayer::create(nullptr, "Preview", text, "OK", nullptr, 440.f, true, 270.f, 1.f)->show();
 }
 
 void NotifierPopup::refreshInfo() {
@@ -877,6 +930,14 @@ bool NotifierPopup::save() {
     mod->setSettingValue<bool>("show-count-session", m_showSession);
     mod->setSettingValue<bool>("show-count-total", m_showTotal);
     mod->setSettingValue<bool>("show-progs", m_showProgs);
+    mod->setSettingValue<bool>("show-record", m_showRecord);
+    mod->setSettingValue<bool>("summary-enabled", m_summaryOn);
+    mod->setSettingValue<bool>("summary-attempts-time", m_summaryTime);
+    mod->setSettingValue<bool>("summary-records", m_summaryRecords);
+    mod->setSettingValue<bool>("summary-furthest", m_summaryFurthest);
+    mod->setSettingValue<bool>("summary-deaths", m_summaryDeaths);
+    m_autoMinutes = std::clamp(m_autoMinutes, 0, 1440);
+    mod->setSettingValue<int64_t>("auto-send-minutes", m_autoMinutes);
     mod->setSettingValue<int64_t>("prog-min-runs", m_progMin);
     mod->setSettingValue<int64_t>("prog-max-runs", m_progMax);
     mod->setSettingValue<bool>("show-playtime", m_showPlaytime);

@@ -31,10 +31,11 @@ namespace {
     constexpr char const* DISCORD_UA = "DiscordBot (https://github.com/geode-sdk/geode, 1.0)";
 
     struct Job {
-        std::shared_ptr<ByteVector> jpeg; // shared between services
-        std::string caption;
+        std::shared_ptr<ByteVector> jpeg; // shared between services; null for a text-only job
+        std::string caption;              // photo caption, or the text of a text-only job
         Service service;
-        std::string chat; // one channel
+        std::string chat;                 // one channel
+        std::string discordText;          // text-only jobs: what Discord gets
     };
 
     std::deque<Job> s_queue;
@@ -113,9 +114,37 @@ namespace {
         }
 
         s_sending = true;
-        auto span = ByteSpan(job.jpeg->data(), job.jpeg->size());
         auto req = web::WebRequest();
         req.timeout(asp::Duration::fromSecsF32(60.f));
+
+        if (!job.jpeg) {
+            // text-only job (summary after a completion)
+            if (job.service == Service::Telegram) {
+                req.bodyJSON(matjson::makeObject({
+                    { "chat_id", chat },
+                    { "text", trimText(job.caption, TELEGRAM_TEXT_LIMIT) },
+                    { "parse_mode", "HTML" },
+                }));
+                async::spawn(
+                    req.post(fmt::format("https://api.telegram.org/bot{}/sendMessage", token)),
+                    [](web::WebResponse res) { onResult(Service::Telegram, std::move(res)); }
+                );
+            }
+            else {
+                req.bodyJSON(matjson::makeObject({
+                    { "content", trimText(job.discordText, DISCORD_CAPTION_LIMIT) },
+                }));
+                req.header("Authorization", "Bot " + token);
+                req.userAgent(DISCORD_UA);
+                async::spawn(
+                    req.post(fmt::format("https://discord.com/api/v10/channels/{}/messages", chat)),
+                    [](web::WebResponse res) { onResult(Service::Discord, std::move(res)); }
+                );
+            }
+            return;
+        }
+
+        auto span = ByteSpan(job.jpeg->data(), job.jpeg->size());
 
         if (job.service == Service::Telegram) {
             web::MultipartForm form;
@@ -147,19 +176,31 @@ namespace {
         }
     }
 
-    void enqueue(ByteVector jpeg, std::string const& caption, std::vector<Service> const& services) {
+    void enqueue(
+        ByteVector jpeg, std::string const& caption, std::vector<Service> const& services,
+        std::optional<notify::Followup> const& followup
+    ) {
         if (jpeg.empty() || jpeg.size() > PHOTO_LIMIT) {
             log::warn("Screenshot is empty or larger than 8 MiB, dropped");
-            return;
         }
-        auto shared = std::make_shared<ByteVector>(std::move(jpeg));
-        for (auto service : services) {
-            for (auto const& chat : cfg::chatIDs(service)) {
-                if (s_queue.size() >= MAX_QUEUE) {
-                    log::warn("Upload queue is full, screenshot dropped");
-                    break;
+        else {
+            auto shared = std::make_shared<ByteVector>(std::move(jpeg));
+            for (auto service : services) {
+                for (auto const& chat : cfg::chatIDs(service)) {
+                    if (s_queue.size() >= MAX_QUEUE) {
+                        log::warn("Upload queue is full, screenshot dropped");
+                        break;
+                    }
+                    s_queue.push_back({ shared, caption, service, chat, "" });
                 }
-                s_queue.push_back({ shared, caption, service, chat });
+            }
+        }
+        if (followup) {
+            for (auto service : services) {
+                for (auto const& chat : cfg::chatIDs(service)) {
+                    if (s_queue.size() >= MAX_QUEUE) break;
+                    s_queue.push_back({ nullptr, followup->telegramHtml, service, chat, followup->discordText });
+                }
             }
         }
         sendNext();
@@ -241,7 +282,7 @@ namespace {
 }
 
 namespace notify {
-    void sendScreenshot(std::string caption) {
+    void sendScreenshot(std::string caption, std::optional<Followup> followup) {
         std::vector<Service> services;
         for (auto service : { Service::Telegram, Service::Discord }) {
             if (cfg::serviceReady(service)) services.push_back(service);
@@ -258,17 +299,20 @@ namespace notify {
         auto raw = capture();
         if (!raw) {
             log::error("Screenshot capture failed");
+            enqueue({}, caption, services, followup); // the follow-up text still goes out
             return;
         }
 
         s_encoding++;
-        std::thread([img = std::move(*raw), caption = std::move(caption), services = std::move(services)]() mutable {
+        std::thread([img = std::move(*raw), caption = std::move(caption), services = std::move(services),
+                     followup = std::move(followup)]() mutable {
             downscale(img);
             auto jpeg = encodeJPEG(img);
             s_encoding--;
             geode::queueInMainThread(
-                [jpeg = std::move(jpeg), caption = std::move(caption), services = std::move(services)]() mutable {
-                    enqueue(std::move(jpeg), caption, services);
+                [jpeg = std::move(jpeg), caption = std::move(caption), services = std::move(services),
+                 followup = std::move(followup)]() mutable {
+                    enqueue(std::move(jpeg), caption, services, followup);
                 }
             );
         }).detach();

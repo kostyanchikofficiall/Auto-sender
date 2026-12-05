@@ -3,13 +3,20 @@
 #include "Config.hpp"
 
 #include <Geode/utils/function.hpp>
+#include <optional>
 #include <string>
 
 namespace notify {
     // Captures the current scene, encodes it to JPEG on a worker thread and sends it
     // with the caption to every enabled service (Telegram and/or Discord).
     // Must be called on the main thread.
-    void sendScreenshot(std::string caption);
+    // `followup` (optional) is a text message sent right after the photo, in the same queue
+    // (Telegram gets HTML, Discord plain markdown).
+    struct Followup {
+        std::string telegramHtml;
+        std::string discordText;
+    };
+    void sendScreenshot(std::string caption, std::optional<Followup> followup = std::nullopt);
 
     // Sends a text message (no screenshot) to every ready service. Telegram gets `telegramHtml`
     // (parse mode HTML: <u> is allowed, everything else must be escaped), Discord gets `discordText`
