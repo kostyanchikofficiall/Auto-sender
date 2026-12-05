@@ -12,13 +12,16 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 using namespace geode::prelude;
 
 namespace {
     // Caption for a completed level; the screenshot is taken once the end screen is shown.
     std::optional<std::string> s_pendingComplete;
+    int s_completeToken = 0; // identifies the latest completion (for the fallback timer)
 
     // The pause menu is a child of the scene (or of the PlayLayer itself).
     bool pauseVisible(PlayLayer* layer) {
@@ -140,22 +143,25 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         auto counts = history::record(key, startInt, endInt);
 
         auto config = cfg::load(key, startPos.percents.size() + 1);
-        if (!config.enabled) return;
+        auto skip = [&](char const* reason) {
+            log::info("Notifier: run {}-{}{} not sent: {}", startInt, endInt, completed ? " (completed)" : "", reason);
+        };
+        if (!config.enabled) return skip("notifications are off for this level");
 
         double shownStart = cfg::displayedPercent(start);
         double shownEnd = completed ? 100.0 : cfg::displayedPercent(rawEnd);
         bool fromZero = !practice && shownStart <= 0.0;
 
         if (config.runMode) {
-            if (shownEnd - shownStart < config.minRun) return;
+            if (shownEnd - shownStart < config.minRun) return skip("shorter than the minimum run length");
         }
         else {
             size_t row = std::min(startPos.activeRow, config.rowOn.size() - 1);
-            if (!config.rowOn[row]) return;
-            if (shownEnd < config.rowMin[row]) return;
+            if (!config.rowOn[row]) return skip("this start position is switched off");
+            if (shownEnd < config.rowMin[row]) return skip("below the minimum end % of this start position");
             if (fromZero && !completed && cfg::setting<bool>("only-best")
                 && std::floor(rawEnd) <= previousBest) {
-                return;
+                return skip("not better than your best run");
             }
         }
 
@@ -256,7 +262,21 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         }
 
         if (completed) {
+            log::info("Notifier: completion message ready ({}), waiting for the end screen", isProg ? "prog" : "normal");
             s_pendingComplete = std::move(caption);
+            // The end screen sends it. If that screen never appears (practice / test modes of some
+            // levels), send it anyway a few seconds later.
+            int token = ++s_completeToken;
+            std::thread([token]() {
+                std::this_thread::sleep_for(std::chrono::seconds(4));
+                geode::queueInMainThread([token]() {
+                    if (token != s_completeToken || !s_pendingComplete) return;
+                    log::info("Notifier: no end screen appeared, sending the completion message now");
+                    auto text = std::move(*s_pendingComplete);
+                    s_pendingComplete.reset();
+                    notify::sendScreenshot(std::move(text));
+                });
+            }).detach();
         }
         else {
             notify::sendScreenshot(std::move(caption));

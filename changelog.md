@@ -1,3 +1,7 @@
+# v5.0.3
+- Fix: the completion message (including "beat in N runs") could be lost when the end screen never appeared (practice / start position runs). It is now sent 4 seconds later if the end screen did not send it
+- The Geode log now says why a run was not sent ("Notifier: run 89-100 (completed) not sent: ...") and when a completion message is ready
+
 # v5.0.2
 - Progs tab layout fixed: columns are centered (the delete buttons no longer touch the window edge), the "Go" button and the filter no longer overlap, rows and the pager have more room
 
