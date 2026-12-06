@@ -44,6 +44,10 @@ namespace cfg {
     // enabled in the settings AND token + channel are filled in
     bool serviceReady(Service service);
 
+    // The hashtag of one level (falls back to the old global setting until it is saved for the level).
+    std::string hashtag(std::string const& levelKey);
+    void setHashtag(std::string const& levelKey, std::string const& text);
+
     std::string playerName();
     std::string formatPercent(double value);
     // Value used for threshold comparisons, matching what is displayed.

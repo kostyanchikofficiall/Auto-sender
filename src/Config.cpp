@@ -121,6 +121,14 @@ namespace cfg {
         return splitChats(chatID(service));
     }
 
+    std::string hashtag(std::string const& levelKey) {
+        return savedOr<std::string>(lvl(levelKey, "hashtag"), setting<std::string>("hashtag"));
+    }
+
+    void setHashtag(std::string const& levelKey, std::string const& text) {
+        Mod::get()->setSavedValue<std::string>(lvl(levelKey, "hashtag"), text);
+    }
+
     std::string chatID(Service service) {
         if (service == Service::Telegram) return setting<std::string>("chat-id");
         return savedOr<std::string>("discord-channel", "");

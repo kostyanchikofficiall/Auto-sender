@@ -2,6 +2,7 @@
 
 // Routing of runs to different channels (v7.0.0 alpha). Pure logic: no Geode includes here.
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ namespace routes {
         int min = 25;           // end percent, inclusive
         int max = 100;
         bool more = false;      // also keep checking the next rules after this one matched
+        bool byLength = false;  // the range is the length of the run instead of its end percent
         std::string target;     // Telegram: "chatId" or "chatId#topicId"; Discord: channel id
     };
 
@@ -35,7 +37,8 @@ namespace routes {
         if (rule.kind != AnyKind && rule.kind != run.kind) return false;
         if (rule.origin == FromZero && !run.fromZero) return false;
         if (rule.origin == NotFromZero && run.fromZero) return false;
-        return run.end >= rule.min && run.end <= rule.max;
+        int value = rule.byLength ? run.length : run.end;
+        return value >= rule.min && value <= rule.max;
     }
 
     struct Hit {
@@ -58,38 +61,56 @@ namespace routes {
         return out;
     }
 
-    // "on|service|kind|origin|min|max|more|target" rules joined with ';'
+    // One rule per line: on|service|kind|origin|min|max|more|byLength|target
+    // (service: t / d). Older saves have no byLength field.
+    inline std::string serializeRule(Rule const& r) {
+        return std::to_string(r.on) + '|' + (r.telegram ? "t" : "d") + '|' + std::to_string(r.kind) + '|'
+            + std::to_string(r.origin) + '|' + std::to_string(r.min) + '|' + std::to_string(r.max) + '|'
+            + std::to_string(r.more) + '|' + std::to_string(r.byLength) + '|' + r.target;
+    }
+
     inline std::string serialize(std::vector<Rule> const& rules) {
         std::string out;
         for (auto const& r : rules) {
             if (!out.empty()) out += ';';
-            out += std::to_string(r.on) + '|' + (r.telegram ? "t" : "d") + '|' + std::to_string(r.kind) + '|'
-                + std::to_string(r.origin) + '|' + std::to_string(r.min) + '|' + std::to_string(r.max) + '|'
-                + std::to_string(r.more) + '|' + r.target;
+            out += serializeRule(r);
         }
         return out;
     }
 
+    // Text for export: one rule per line.
+    inline std::string exportText(std::vector<Rule> const& rules) {
+        std::string out;
+        for (auto const& r : rules) out += serializeRule(r) + "\n";
+        return out;
+    }
+
+    // Rules separated by ';' or new lines. Empty lines and lines starting with "//" are ignored.
     inline std::vector<Rule> parse(std::string const& text) {
         std::vector<Rule> out;
         size_t pos = 0;
         while (pos <= text.size()) {
-            auto end = text.find(';', pos);
+            auto end = text.find_first_of(";\n", pos);
             if (end == std::string::npos) end = text.size();
             auto line = text.substr(pos, end - pos);
             pos = end + 1;
-            if (line.empty()) continue;
+            while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+            size_t first = 0;
+            while (first < line.size() && std::isspace(static_cast<unsigned char>(line[first]))) first++;
+            line = line.substr(first);
+            if (line.empty() || line.rfind("//", 0) == 0) continue;
 
+            auto bars = static_cast<int>(std::count(line.begin(), line.end(), '|'));
+            if (bars != 7 && bars != 8) continue;
+            int headerFields = bars; // 7: old format, 8: with byLength
             std::vector<std::string> parts;
             size_t p = 0;
-            for (int i = 0; i < 7; i++) {
+            for (int i = 0; i < headerFields; i++) {
                 auto bar = line.find('|', p);
-                if (bar == std::string::npos) break;
                 parts.push_back(line.substr(p, bar - p));
                 p = bar + 1;
             }
-            if (parts.size() != 7) continue;
-            parts.push_back(line.substr(p));
+            auto target = line.substr(p);
 
             auto num = [](std::string const& s, int fallback) {
                 int v = fallback;
@@ -104,7 +125,9 @@ namespace routes {
             r.min = std::clamp(num(parts[4], 0), 0, 100);
             r.max = std::clamp(num(parts[5], 100), 0, 100);
             r.more = num(parts[6], 0) != 0;
-            r.target = parts[7];
+            r.byLength = headerFields == 8 && num(parts[7], 0) != 0;
+            while (!target.empty() && std::isspace(static_cast<unsigned char>(target.back()))) target.pop_back();
+            r.target = target;
             out.push_back(std::move(r));
         }
         return out;

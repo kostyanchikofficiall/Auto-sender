@@ -1,3 +1,9 @@
+# v7.0.0 alpha 3
+- **Hashtag is now per level**: the field in the Extra section of Settings belongs to the level you are in. Levels without their own hashtag use the old global one (from the mod settings) until you save one
+- Routes: **Export / Import** of the rules of a level (clipboard; also routes-export.txt / routes-import.txt in the mod's save folder). One rule per line, lines starting with `//` are comments
+- Routes: a rule can match the **length** of a run ("len") instead of its end percent ("end"), e.g. runs of 20%+ not from 0%
+- `gd-routes.txt`: ready-made rules (from 0%: 10+, 22+, 39+, 49+, 61+; a new-best rule; not from 0%: length 20, 33, 50), all with "+next"
+
 # v7.0.0 alpha 2
 - Routes: the **New** button of a rule makes the bot create a Telegram forum topic (in the chat written in the target, else the main chat) or a Discord text channel (in the server of the main channel) and writes its id into the target. Needs the "Manage topics" / "Manage channels" right
 - Routes: removing a rule (X) whose topic / channel is used by no other rule asks what to do with it: remove the rule only, **close the topic** (Telegram) or **delete the topic / channel** (with a "Delete forever?" confirmation). The bot needs the "Manage topics" / "Manage channels" right. The main chat, the General topic and targets used by other rules are never touched

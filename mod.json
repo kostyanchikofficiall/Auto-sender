@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-alpha.2",
+	"version": "v7.0.0-alpha.3",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -196,7 +196,7 @@
 		"hashtag": {
 			"type": "string",
 			"name": "Hashtag",
-			"description": "One hashtag, written exactly as you type it (e.g. #mylevel). Added on the last line of every post. Empty = nothing is added. Also editable in the mod window (Extra tab).",
+			"description": "Default hashtag for levels that have none of their own. One hashtag, written exactly as you type it (e.g. #mylevel). Added on the last line of every post. Empty = nothing is added. Also editable in the mod window (Extra tab).",
 			"default": ""
 		},
 		"show-record": {

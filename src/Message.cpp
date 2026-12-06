@@ -41,7 +41,7 @@ namespace message {
         std::string statsText = statsLine.empty() ? std::string() : "\n" + statsLine;
 
         // one hashtag, exactly as typed; goes last on its own line
-        auto tags = cfg::setting<std::string>("hashtag");
+        auto tags = cfg::hashtag(in.key);
         while (!tags.empty() && std::isspace(static_cast<unsigned char>(tags.back()))) tags.pop_back();
         size_t tagStart = 0;
         while (tagStart < tags.size() && std::isspace(static_cast<unsigned char>(tags[tagStart]))) tagStart++;

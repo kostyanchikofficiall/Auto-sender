@@ -187,7 +187,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_thresholds = cfg::setting<std::string>("thresholds");
     m_todayMin = static_cast<int>(cfg::setting<int64_t>("today-min-length"));
     m_nickname = cfg::setting<std::string>("nickname");
-    m_hashtag = cfg::setting<std::string>("hashtag");
+    m_hashtag = cfg::hashtag(m_key);
     m_showAttempts = cfg::setting<bool>("show-attempts");
     m_showSession = cfg::setting<bool>("show-count-session");
     m_showTotal = cfg::setting<bool>("show-count-total");
@@ -459,7 +459,7 @@ void NotifierPopup::buildSettingsTab() {
             this->markDirty();
         })
     }, W - 105.f, 0.f);
-    inputRow("Hashtag", {
+    inputRow("Hashtag (this level)", {
         textInput(m_hashtag, 190.f, "#hashtag (empty = none)", 40, [this](std::string const& text) {
             if (m_hashtag == text) return;
             m_hashtag = text;
@@ -751,6 +751,51 @@ void NotifierPopup::sendBeat() {
     });
 }
 
+void NotifierPopup::exportRules() {
+    if (m_rules.empty()) {
+        this->setStatus("No rules to export", { 255, 200, 80 });
+        return;
+    }
+    auto text = routes::exportText(m_rules);
+    bool copied = utils::clipboard::write(text);
+    auto path = Mod::get()->getSaveDir() / "routes-export.txt";
+    bool saved = utils::file::writeString(path, text).isOk();
+    if (copied && saved) this->setStatus("Rules copied to the clipboard and saved to routes-export.txt", { 120, 255, 120 });
+    else if (copied) this->setStatus("Rules copied to the clipboard", { 120, 255, 120 });
+    else if (saved) this->setStatus("Saved to routes-export.txt in the mod's save folder", { 120, 255, 120 });
+    else this->setStatus("Could not export the rules", { 255, 110, 110 });
+}
+
+void NotifierPopup::importRules() {
+    auto rules = routes::parse(utils::clipboard::read());
+    if (rules.empty()) {
+        auto file = utils::file::readString(Mod::get()->getSaveDir() / "routes-import.txt");
+        if (file.isOk()) rules = routes::parse(file.unwrap());
+    }
+    if (rules.empty()) {
+        this->setStatus("No rules in the clipboard (or routes-import.txt)", { 255, 110, 110 });
+        return;
+    }
+    auto apply = [self = Ref(this), rules]() {
+        self->m_rules = rules;
+        self->markDirty();
+        self->rebuildRoutesLater();
+        self->setStatus(fmt::format("Imported {} rules (press Save)", rules.size()), { 120, 255, 120 });
+    };
+    if (m_rules.empty()) {
+        apply();
+        return;
+    }
+    createQuickPopup(
+        "Import rules",
+        fmt::format("Replace the {} rules of this level with the {} imported ones?", m_rules.size(), rules.size()),
+        "Cancel", "Replace",
+        [apply](FLAlertLayer*, bool yes) {
+            if (yes) apply();
+        }
+    );
+}
+
 void NotifierPopup::removeRule(size_t index) {
     if (index >= m_rules.size()) return;
     auto rule = m_rules[index];
@@ -814,7 +859,9 @@ void NotifierPopup::createTopicFor(size_t index) {
     }
 
     static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
-    auto name = fmt::format("{} {}-{}%", originNames[rule.origin], rule.min, rule.max);
+    auto name = rule.byLength
+        ? fmt::format("{} run {}%+", originNames[rule.origin], rule.min)
+        : fmt::format("{} {}-{}%", originNames[rule.origin], rule.min, rule.max);
     if (auto popup = NamePopup::create(name, [this, index, service, reference](std::string text) {
         this->setStatus("Creating...", { 255, 255, 255 });
         notify::createTopic(service, reference, text, [self = Ref(this), index](bool ok, std::string result) {
@@ -1001,6 +1048,7 @@ void NotifierPopup::buildRouteRows() {
 
     // ---------------- rules ----------------
     section("Rules of this level", { 255, 200, 80 });
+    note("end = the percent the run ended at, len = how many percent the run covered.");
     note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
     note("New: the bot creates a topic / channel and fills in the target. X removes the rule.");
     note("The box on the left switches a rule off for a while (its #N turns gray).");
@@ -1020,9 +1068,23 @@ void NotifierPopup::buildRouteRows() {
                 this->rebuildRoutesLater();
             }
         );
-        add->setPosition({ W / 2, 17.f });
+        add->setPosition({ W / 2 - 80.f, 17.f });
         menu->addChild(add);
+        auto exp = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Export", "goldFont.fnt", "GJ_button_02.png", .5f),
+            [this](auto) { this->exportRules(); }
+        );
+        exp->setPosition({ W / 2 + 25.f, 17.f });
+        menu->addChild(exp);
+        auto imp = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Import", "goldFont.fnt", "GJ_button_02.png", .5f),
+            [this](auto) { this->importRules(); }
+        );
+        imp->setPosition({ W / 2 + 100.f, 17.f });
+        menu->addChild(imp);
     }
+    note("Export copies the rules of this level to the clipboard (and saves routes-export.txt).");
+    note("Import takes them from the clipboard (or routes-import.txt) and replaces the rules.");
 
     static char const* const kindNames[] = { "Any run", "Death", "Win", "Prog", "New best" };
     static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
@@ -1082,7 +1144,12 @@ void NotifierPopup::buildRouteRows() {
                 sprite->setString(originNames[m_rules[i].origin]);
                 this->markDirty();
             });
-            this->addLabel(row, "end", { 175.f, 15.f }, .35f);
+            smallButton(menu, m_rules[i].byLength ? "len" : "end", 30, 184.f, 15.f, [this, i](ButtonSprite* sprite) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].byLength = !m_rules[i].byLength;
+                sprite->setString(m_rules[i].byLength ? "len" : "end");
+                this->markDirty();
+            });
             auto minInput = numberInput(m_rules[i].min, 3, 44.f, [this, i](int v) {
                 if (i >= m_rules.size()) return;
                 m_rules[i].min = std::clamp(v, 0, 100);
@@ -1457,7 +1524,7 @@ bool NotifierPopup::save() {
     mod->setSettingValue<int64_t>("today-min-length", m_todayMin);
     mod->setSettingValue<std::string>("thresholds", m_thresholds);
     mod->setSettingValue<std::string>("nickname", m_nickname);
-    mod->setSettingValue<std::string>("hashtag", m_hashtag);
+    cfg::setHashtag(m_key, m_hashtag);
     mod->setSettingValue<bool>("show-attempts", m_showAttempts);
     mod->setSettingValue<bool>("show-count-session", m_showSession);
     mod->setSettingValue<bool>("show-count-total", m_showTotal);

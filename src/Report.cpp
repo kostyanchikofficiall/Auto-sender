@@ -34,7 +34,7 @@ namespace report {
         auto telegram = header(true) + "\n" + today::format(runs, minLength, today::Style::Telegram);
         auto discord = header(false) + "\n" + today::format(runs, minLength, today::Style::Discord);
 
-        auto hashtag = cfg::setting<std::string>("hashtag");
+        auto hashtag = cfg::hashtag(key);
         while (!hashtag.empty() && std::isspace(static_cast<unsigned char>(hashtag.back()))) hashtag.pop_back();
         if (!hashtag.empty()) {
             telegram += "\n\n" + notify::escapeHtml(hashtag);
@@ -86,7 +86,7 @@ namespace report {
             out += fmt::format("\nAttempts from 0%: {}\nMost often at: {}", deaths, list);
         }
 
-        auto tags = cfg::setting<std::string>("hashtag");
+        auto tags = cfg::hashtag(key);
         while (!tags.empty() && std::isspace(static_cast<unsigned char>(tags.back()))) tags.pop_back();
         if (!tags.empty()) out += "\n\n" + esc(tags);
         return out;
