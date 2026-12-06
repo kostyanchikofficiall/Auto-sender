@@ -1,3 +1,7 @@
+# v7.0.0 alpha 2
+- Routes: removing a rule (X) whose topic / channel is used by no other rule asks what to do with it: remove the rule only, **close the topic** (Telegram) or **delete the topic / channel** (with a "Delete forever?" confirmation). The bot needs the "Manage topics" / "Manage channels" right. The main chat, the General topic and targets used by other rules are never touched
+- Routes: the box next to a rule switches it off temporarily (its #N turns gray); a note in the tab explains it
+
 # v7.0.0 alpha 1
 - **Routing (EXPERIMENTAL)**: new Routes tab. Send runs to different Telegram forum topics / Discord channels by rules. Off by default; turning it on shows a warning. While it is on, the run filters of the Settings tab are ignored and the rules decide
 - Each level has its own list of rules (as many as you like). A rule: on/off, Telegram or Discord, target (Telegram `chatId#topicId`, Discord channel id), type (any / death / win / prog / new best), start (any / from 0% / not from 0%), end percent range, and "+next" (keep checking the rules below, so a run can go to several channels)

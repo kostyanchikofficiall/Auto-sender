@@ -60,6 +60,58 @@ namespace {
         return input;
     }
 
+    // Asks what to do with the topic / channel of a removed rule. Closing the window cancels.
+    class TopicActionPopup : public Popup {
+    public:
+        // action: 0 = remove the rule only, 1 = also close the topic, 2 = also delete it
+        static TopicActionPopup* create(bool telegram, std::function<void(int)> onChoose) {
+            auto ret = new TopicActionPopup();
+            if (ret->init(telegram, std::move(onChoose))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+    protected:
+        bool init(bool telegram, std::function<void(int)> onChoose) {
+            if (!Popup::init(320.f, 190.f, "GJ_square02.png")) return false;
+            this->setTitle("Remove rule");
+            auto size = m_mainLayer->getContentSize();
+
+            auto label = CCLabelBMFont::create(
+                telegram ? "What to do with the topic of this rule?" : "What to do with the channel of this rule?",
+                "chatFont.fnt"
+            );
+            label->setScale(.8f);
+            label->setPosition({ size.width / 2, size.height - 52.f });
+            m_mainLayer->addChild(label);
+
+            auto menu = CCMenu::create();
+            menu->setPosition({ 0.f, 0.f });
+            m_mainLayer->addChild(menu);
+
+            float y = size.height - 86.f;
+            auto add = [&](char const* text, char const* bg, int action) {
+                auto item = CCMenuItemExt::createSpriteExtra(
+                    ButtonSprite::create(text, 210, true, "bigFont.fnt", bg, 28.f, .55f),
+                    [this, onChoose, action](auto) {
+                        onChoose(action);
+                        this->onClose(nullptr);
+                    }
+                );
+                item->setPosition({ size.width / 2, y });
+                menu->addChild(item);
+                y -= 34.f;
+            };
+            add("Remove rule only", "GJ_button_04.png", 0);
+            if (telegram) add("Remove + close topic", "GJ_button_02.png", 1);
+            add(telegram ? "Remove + delete topic" : "Remove + delete channel", "GJ_button_06.png", 2);
+            return true;
+        }
+    };
+
     char const* serviceTitle(Service service) {
         return service == Service::Telegram ? "Telegram" : "Discord";
     }
@@ -656,6 +708,71 @@ void NotifierPopup::sendBeat() {
     });
 }
 
+void NotifierPopup::removeRule(size_t index) {
+    if (index >= m_rules.size()) return;
+    auto rule = m_rules[index];
+
+    // only a topic / channel that nothing else uses may be closed or deleted
+    bool manageable = false;
+    if (!rule.target.empty()) {
+        auto service = rule.telegram ? Service::Telegram : Service::Discord;
+        bool topic = rule.telegram && rule.target.find('#') != std::string::npos
+            && rule.target.back() != '#' && rule.target.substr(rule.target.find('#') + 1) != "1";
+        manageable = rule.telegram ? topic : true;
+
+        auto sameTarget = [&](std::string const& other) { return other == rule.target; };
+        for (auto const& chat : cfg::splitChats(m_chat[this->index(service)])) {
+            if (sameTarget(chat)) manageable = false; // the main chat of the Services tab
+        }
+        if (sameTarget(rule.telegram ? m_fallbackTelegram : m_fallbackDiscord)) manageable = false;
+        for (size_t i = 0; i < m_rules.size(); i++) {
+            if (i != index && m_rules[i].telegram == rule.telegram && m_rules[i].target == rule.target) manageable = false;
+        }
+    }
+
+    auto remove = [this, index]() {
+        if (index >= m_rules.size()) return;
+        m_rules.erase(m_rules.begin() + static_cast<std::ptrdiff_t>(index));
+        this->markDirty();
+        this->rebuildRoutesLater();
+    };
+    if (!manageable) {
+        remove();
+        return;
+    }
+    if (auto popup = TopicActionPopup::create(rule.telegram, [this, rule, remove](int action) {
+        remove();
+        if (action != 0) this->runTopicAction(rule, action);
+    })) popup->show();
+}
+
+void NotifierPopup::runTopicAction(routes::Rule const& rule, int action) {
+    auto target = notify::Target{ rule.telegram ? Service::Telegram : Service::Discord, rule.target };
+    auto doIt = [self = Ref(this), target, action]() {
+        self->setStatus(action == 1 ? "Closing the topic..." : "Deleting...", { 255, 255, 255 });
+        notify::manageTopic(
+            target, action == 1 ? notify::TopicAction::Close : notify::TopicAction::Delete,
+            [self](bool ok, std::string error) {
+                if (ok) self->setStatus("Done", { 120, 255, 120 });
+                else self->setStatus(error, { 255, 110, 110 });
+            }
+        );
+    };
+    if (action == 1) {
+        doIt();
+        return;
+    }
+    createQuickPopup(
+        "Delete forever?",
+        "The topic / channel is deleted <cr>with all its messages</c>. This cannot be undone.\n"
+        "The bot needs the right to manage topics / channels.",
+        "Cancel", "Delete",
+        [doIt](FLAlertLayer*, bool yes) {
+            if (yes) doIt();
+        }
+    );
+}
+
 void NotifierPopup::rebuildRoutesLater() {
     // rebuilt on the next frame: a pressed button must not be freed while it is still running
     this->runAction(CCSequence::create(
@@ -799,6 +916,7 @@ void NotifierPopup::buildRouteRows() {
     // ---------------- rules ----------------
     section("Rules of this level", { 255, 200, 80 });
     note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
+    note("The box on the left switches a rule off for a while (gray #N). X removes it.");
     {
         auto row = newRow(34.f);
         auto menu = rowMenu(row);
@@ -827,12 +945,14 @@ void NotifierPopup::buildRouteRows() {
         {
             auto row = newRow(27.f);
             auto menu = rowMenu(row);
-            toggler(menu, 14.f, 13.5f, .5f, m_rules[i].on, [this, i](bool on) {
+            auto number = this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f);
+            number->setColor(m_rules[i].on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
+            toggler(menu, 14.f, 13.5f, .5f, m_rules[i].on, [this, i, number](bool on) {
                 if (i >= m_rules.size()) return;
                 m_rules[i].on = on;
+                number->setColor(on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
                 this->markDirty();
             });
-            this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f)->setColor({ 255, 200, 80 });
             smallButton(menu, m_rules[i].telegram ? "Telegram" : "Discord", 70, 90.f, 13.5f, [this, i](ButtonSprite* sprite) {
                 if (i >= m_rules.size()) return;
                 m_rules[i].telegram = !m_rules[i].telegram;
@@ -848,12 +968,7 @@ void NotifierPopup::buildRouteRows() {
             row->addChild(input);
             auto del = CCMenuItemExt::createSpriteExtra(
                 ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", .5f),
-                [this, i](auto) {
-                    if (i >= m_rules.size()) return;
-                    m_rules.erase(m_rules.begin() + static_cast<std::ptrdiff_t>(i));
-                    this->markDirty();
-                    this->rebuildRoutesLater();
-                }
+                [this, i](auto) { this->removeRule(i); }
             );
             del->setPosition({ W - 18.f, 13.5f });
             menu->addChild(del);

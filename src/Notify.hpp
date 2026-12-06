@@ -41,6 +41,11 @@ namespace notify {
         geode::Function<void(bool, std::string)> callback
     );
 
+    // Closes or deletes a forum topic (Telegram, target "chatId#topicId") or deletes a channel
+    // (Discord). The bot needs the matching admin right. The callback runs on the main thread.
+    enum class TopicAction { Close, Delete };
+    void manageTopic(Target target, TopicAction action, geode::Function<void(bool, std::string)> callback);
+
     // Escapes & < > for Telegram's HTML parse mode.
     std::string escapeHtml(std::string const& text);
 

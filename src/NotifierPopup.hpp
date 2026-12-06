@@ -31,6 +31,8 @@ protected:
     void buildRoutesTab();
     void buildRouteRows();
     void rebuildRoutesLater();
+    void removeRule(size_t index);
+    void runTopicAction(routes::Rule const& rule, int action);
     void buildProgRows();
     void rebuildProgsLater();
     void updateProgView();

@@ -384,6 +384,49 @@ namespace notify {
         }).detach();
     }
 
+    void manageTopic(Target target, TopicAction action, Function<void(bool, std::string)> callback) {
+        auto token = cfg::token(target.service);
+        if (token.empty() || target.chat.empty()) {
+            callback(false, "No token or target");
+            return;
+        }
+        auto req = web::WebRequest();
+        req.timeout(asp::Duration::fromSecsF32(20.f));
+
+        if (target.service == Service::Telegram) {
+            auto [chatId, topic] = splitTopic(target.chat);
+            if (topic <= 1) {
+                callback(false, "Only a topic (chatId#topicId, not the General topic) can be closed or deleted");
+                return;
+            }
+            req.bodyJSON(matjson::makeObject({
+                { "chat_id", chatId },
+                { "message_thread_id", topic },
+            }));
+            auto method = action == TopicAction::Close ? "closeForumTopic" : "deleteForumTopic";
+            async::spawn(
+                req.post(fmt::format("https://api.telegram.org/bot{}/{}", token, method)),
+                [callback = std::move(callback)](web::WebResponse res) mutable {
+                    callback(res.ok(), res.ok() ? "" : describeError(res));
+                }
+            );
+            return;
+        }
+
+        if (action == TopicAction::Close) {
+            callback(false, "Discord channels cannot be closed, only deleted");
+            return;
+        }
+        req.header("Authorization", "Bot " + token);
+        req.userAgent(DISCORD_UA);
+        async::spawn(
+            req.send("DELETE", fmt::format("https://discord.com/api/v10/channels/{}", target.chat)),
+            [callback = std::move(callback)](web::WebResponse res) mutable {
+                callback(res.ok(), res.ok() ? "" : describeError(res));
+            }
+        );
+    }
+
     void sendTest(Service service, std::string token, std::string chatText, Function<void(bool, std::string)> callback) {
         auto chats = cfg::splitChats(chatText);
         if (token.empty() || chats.empty()) {
