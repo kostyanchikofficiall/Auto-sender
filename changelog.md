@@ -1,4 +1,5 @@
 # v7.0.0 alpha 3
+- Routes: the name suggested by "New" is now readable: "25%+ с нуля", "Ран 33%+", "Новые бесты" (Discord: "25-с-нуля", "ран-33", "новые-бесты")
 - **Hashtag is now per level**: the field in the Extra section of Settings belongs to the level you are in. Levels without their own hashtag use the old global one (from the mod settings) until you save one
 - Routes: **Export / Import** of the rules of a level (clipboard; also routes-export.txt / routes-import.txt in the mod's save folder). One rule per line, lines starting with `//` are comments
 - Routes: a rule can match the **length** of a run ("len") instead of its end percent ("end"), e.g. runs of 20%+ not from 0%

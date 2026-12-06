@@ -858,10 +858,20 @@ void NotifierPopup::createTopicFor(size_t index) {
         return;
     }
 
-    static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
-    auto name = rule.byLength
-        ? fmt::format("{} run {}%+", originNames[rule.origin], rule.min)
-        : fmt::format("{} {}-{}%", originNames[rule.origin], rule.min, rule.max);
+    // suggested name: "25%+ с нуля", "Ран 33%+", "Новые бесты" (Discord: "25-с-нуля", "ран-33", "новые-бесты")
+    bool dc = !rule.telegram;
+    bool open = rule.max >= 100;
+    std::string range = dc
+        ? (open ? fmt::format("{}", rule.min) : fmt::format("{}-{}", rule.min, rule.max))
+        : (open ? fmt::format("{}%+", rule.min) : fmt::format("{}-{}%", rule.min, rule.max));
+    std::string name;
+    if (rule.kind == routes::Record) name = dc ? "новые-бесты" : "Новые бесты";
+    else if (rule.kind == routes::Beat) name = dc ? "прохождения" : "Прохождения";
+    else if (rule.kind == routes::Prog) name = dc ? "проги" : "Проги";
+    else if (rule.byLength && rule.origin != routes::FromZero) name = dc ? "ран-" + range : "Ран " + range;
+    else if (rule.origin == routes::FromZero) name = range + (dc ? "-с-нуля" : " с нуля");
+    else if (rule.origin == routes::NotFromZero) name = range + (dc ? "-не-с-нуля" : " не с нуля");
+    else name = range;
     if (auto popup = NamePopup::create(name, [this, index, service, reference](std::string text) {
         this->setStatus("Creating...", { 255, 255, 255 });
         notify::createTopic(service, reference, text, [self = Ref(this), index](bool ok, std::string result) {
