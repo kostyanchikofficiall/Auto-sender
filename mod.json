@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v6.1.2",
+	"version": "v7.0.0-alpha.1",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -99,6 +99,31 @@
 			"name": "New best message",
 			"description": "A run from 0% that beats your best percent. Extra placeholder: {oldBest}",
 			"default": "{player} just got new best on {level}! {percent}%! (Old record {oldBest}%){statsText}"
+		},
+		"routing-enabled": {
+			"type": "bool",
+			"name": "Routing by rules (EXPERIMENTAL, alpha)",
+			"description": "Send runs to different channels / forum topics by rules. Set it up in the pause menu -> Telegram button -> Routes",
+			"default": false
+		},
+		"route-fallback-telegram": {
+			"type": "string",
+			"name": "Routing: Telegram target for other runs",
+			"description": "Runs that match no rule. chatId or chatId#topicId. Empty = the main chat",
+			"default": ""
+		},
+		"route-fallback-discord": {
+			"type": "string",
+			"name": "Routing: Discord channel for other runs",
+			"description": "Runs that match no rule. Empty = the main channel",
+			"default": ""
+		},
+		"route-fallback-min": {
+			"type": "int",
+			"name": "Routing: minimum length of other runs (%)",
+			"default": 10,
+			"min": 0,
+			"max": 100
 		},
 		"screenshot-delay-ms": {
 			"type": "int",

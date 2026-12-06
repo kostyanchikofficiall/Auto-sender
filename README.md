@@ -80,3 +80,5 @@
 2. Пригласите бота на сервер с правами Send Messages и Attach Files.
 3. Включите Developer Mode в Discord, ПКМ по каналу -> Copy Channel ID.
 4. В игре: пауза -> кнопка -> вкладка **Discord**, введите токен и ID, Send test, Save, включите «Send to Discord».
+
+- `src/Routes.hpp` / `Routes.cpp`: rules for sending runs to different channels (experimental)

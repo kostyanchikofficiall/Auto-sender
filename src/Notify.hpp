@@ -5,8 +5,16 @@
 #include <Geode/utils/function.hpp>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace notify {
+    // One destination. Telegram: "chatId" or "chatId#topicId" (a topic of a forum chat);
+    // Discord: a channel id.
+    struct Target {
+        cfg::Service service;
+        std::string chat;
+    };
+
     // Captures the current scene, encodes it to JPEG on a worker thread and sends it
     // with the caption to every enabled service (Telegram and/or Discord).
     // Must be called on the main thread.
@@ -16,7 +24,12 @@ namespace notify {
         std::string telegramHtml;
         std::string discordText;
     };
-    void sendScreenshot(std::string caption, std::optional<Followup> followup = std::nullopt);
+    // `targets` (optional): only these destinations; without it every ready service and channel
+    // of the Services tab is used.
+    void sendScreenshot(
+        std::string caption, std::optional<Followup> followup = std::nullopt,
+        std::optional<std::vector<Target>> targets = std::nullopt
+    );
 
     // Sends a text message (no screenshot) to every ready service. Telegram gets `telegramHtml`
     // (parse mode HTML: <u> is allowed, everything else must be escaped), Discord gets `discordText`

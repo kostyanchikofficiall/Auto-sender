@@ -1,3 +1,9 @@
+# v7.0.0 alpha 1
+- **Routing (EXPERIMENTAL)**: new Routes tab. Send runs to different Telegram forum topics / Discord channels by rules. Off by default; turning it on shows a warning. While it is on, the run filters of the Settings tab are ignored and the rules decide
+- Each level has its own list of rules (as many as you like). A rule: on/off, Telegram or Discord, target (Telegram `chatId#topicId`, Discord channel id), type (any / death / win / prog / new best), start (any / from 0% / not from 0%), end percent range, and "+next" (keep checking the rules below, so a run can go to several channels)
+- Runs that match no rule go to the "other runs" channel (empty = the main chat / channel) if they are at least N% long
+- Wins and progs are routed too (the screenshot and the summary go to the same channels)
+
 # v6.1.2
 - Fix: runs that reach 100% in practice or from a start position are saved in the history again
 

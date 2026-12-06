@@ -2,6 +2,7 @@
 
 #include "Config.hpp"
 #include "History.hpp"
+#include "Routes.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/Popup.hpp>
@@ -11,7 +12,7 @@
 #include <array>
 #include <vector>
 
-// Pause-menu popup with three tabs:
+// Pause-menu popup with four tabs:
 //  - Settings (scrolls): runs of this level, message options, attempts / playtime, today's runs
 //  - Services: Telegram and Discord side by side (bot token (hidden), channels, on/off, test message)
 //  - Progs: editor of the recorded runs of this level (add / change / delete, page jump, length filter)
@@ -27,6 +28,9 @@ protected:
     void buildSettingsTab();
     void buildServicesTab();
     void buildProgsTab();
+    void buildRoutesTab();
+    void buildRouteRows();
+    void rebuildRoutesLater();
     void buildProgRows();
     void rebuildProgsLater();
     void updateProgView();
@@ -103,8 +107,16 @@ protected:
     geode::TextInput* m_progPageInput = nullptr;
     bool m_dirty = false;
 
-    std::array<cocos2d::CCNode*, 3> m_tabs{};
-    std::array<CCMenuItemSpriteExtra*, 3> m_tabButtons{};
+    // Routes tab (experimental): rules of this level + global routing options
+    std::vector<routes::Rule> m_rules;
+    bool m_routingOn = false;
+    std::string m_fallbackTelegram;
+    std::string m_fallbackDiscord;
+    int m_fallbackMin = 10;
+    cocos2d::CCNode* m_routeHolder = nullptr;
+
+    std::array<cocos2d::CCNode*, 4> m_tabs{};
+    std::array<CCMenuItemSpriteExtra*, 4> m_tabButtons{};
     geode::ScrollLayer* m_scroll = nullptr;
     cocos2d::CCLabelBMFont* m_status = nullptr;
     std::array<geode::TextInput*, 2> m_tokenInput{};

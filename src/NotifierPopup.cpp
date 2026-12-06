@@ -119,18 +119,23 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_showSessionTime = cfg::setting<bool>("show-session-time");
     m_sessionPerLevel = cfg::setting<bool>("session-per-level");
     m_progs = history::list(m_key);
+    m_rules = routes::load(m_key);
+    m_routingOn = routes::enabled();
+    m_fallbackTelegram = cfg::setting<std::string>("route-fallback-telegram");
+    m_fallbackDiscord = cfg::setting<std::string>("route-fallback-discord");
+    m_fallbackMin = static_cast<int>(cfg::setting<int64_t>("route-fallback-min"));
 
     this->setTitle("Notifier");
 
     // tab buttons
     auto tabs = this->addMenu(m_mainLayer);
-    char const* names[3] = { "Settings", "Services", "Progs" };
-    for (size_t i = 0; i < 3; i++) {
+    char const* names[4] = { "Settings", "Services", "Progs", "Routes" };
+    for (size_t i = 0; i < 4; i++) {
         m_tabButtons[i] = CCMenuItemExt::createSpriteExtra(
             ButtonSprite::create(names[i], 90, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .55f),
             [this, i](auto) { this->showTab(i); }
         );
-        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.f) * 104.f, HEIGHT - 46.f });
+        m_tabButtons[i]->setPosition({ WIDTH / 2 + (static_cast<float>(i) - 1.5f) * 104.f, HEIGHT - 46.f });
         tabs->addChild(m_tabButtons[i]);
     }
 
@@ -154,6 +159,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
     this->buildSettingsTab();
     this->buildServicesTab();
     this->buildProgsTab();
+    this->buildRoutesTab();
 
     // open the Services tab first if nothing is set up yet
     bool anyReady = cfg::serviceReady(Service::Telegram) || cfg::serviceReady(Service::Discord);
@@ -650,6 +656,274 @@ void NotifierPopup::sendBeat() {
     });
 }
 
+void NotifierPopup::rebuildRoutesLater() {
+    // rebuilt on the next frame: a pressed button must not be freed while it is still running
+    this->runAction(CCSequence::create(
+        CCDelayTime::create(0.f),
+        CallFuncExt::create([this]() { this->buildRouteRows(); }),
+        nullptr
+    ));
+}
+
+void NotifierPopup::buildRoutesTab() {
+    m_routeHolder = CCNode::create();
+    m_tabs[3]->addChild(m_routeHolder);
+    this->buildRouteRows();
+}
+
+void NotifierPopup::buildRouteRows() {
+    m_routeHolder->removeAllChildren();
+
+    constexpr float SCROLL_W = WIDTH - 52.f;
+    constexpr float SCROLL_H = HEIGHT - 128.f;
+    constexpr float W = SCROLL_W - 16.f;
+
+    auto scroll = ScrollLayer::create(CCSize{ SCROLL_W, SCROLL_H });
+    scroll->setPosition({ 26.f + SCROLL_W / 2.f, 60.f + SCROLL_H / 2.f }); // anchored at the center
+    m_routeHolder->addChild(scroll);
+
+    std::vector<CCNode*> rows;
+    auto newRow = [&](float height) {
+        auto row = CCNode::create();
+        row->setAnchorPoint({ 0.f, 0.f });
+        row->setContentSize({ W, height });
+        rows.push_back(row);
+        return row;
+    };
+    auto rowMenu = [&](CCNode* row) {
+        auto menu = CCMenu::create();
+        menu->ignoreAnchorPointForPosition(true);
+        menu->setPosition({ 0.f, 0.f });
+        menu->setContentSize(row->getContentSize());
+        row->addChild(menu);
+        return menu;
+    };
+    auto section = [&](std::string const& title, ccColor3B color) {
+        auto row = newRow(30.f);
+        this->addLabel(row, title, { 4.f, 14.f }, .55f)->setColor(color);
+        auto line = CCLayerColor::create({ 255, 255, 255, 60 }, W, 1.f);
+        line->setPosition({ 0.f, 2.f });
+        row->addChild(line);
+    };
+    auto note = [&](std::string const& text) {
+        auto row = newRow(15.f);
+        this->addLabel(row, text, { 6.f, 7.f }, .5f, { 0.f, .5f }, "chatFont.fnt")->setColor({ 200, 200, 200 });
+    };
+    auto toggler = [&](CCMenu* menu, float x, float y, float scale, bool value, std::function<void(bool)> set) {
+        auto button = CCMenuItemExt::createTogglerWithStandardSprites(scale, [set](CCMenuItemToggler* t) {
+            set(!t->isToggled()); // the callback fires before the toggler flips
+        });
+        button->toggle(value);
+        button->setPosition({ x, y });
+        menu->addChild(button);
+    };
+    auto field = [&](std::string const& value, float width, char const* placeholder, size_t maxChars,
+                     std::string const& filter, std::function<void(std::string const&)> set) {
+        auto input = TextInput::create(width, placeholder);
+        input->setMaxCharCount(maxChars);
+        input->setFilter(filter);
+        input->setScale(.8f);
+        input->setString(value);
+        input->setCallback([set](std::string const& text) { set(text); });
+        return input;
+    };
+    auto smallButton = [&](CCMenu* menu, std::string const& text, int width, float x, float y,
+                           std::function<void(ButtonSprite*)> action) {
+        auto item = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create(text.c_str(), width, true, "bigFont.fnt", "GJ_button_04.png", 22.f, .42f),
+            [action](CCMenuItemSpriteExtra* self) { action(static_cast<ButtonSprite*>(self->getNormalImage())); }
+        );
+        item->setPosition({ x, y });
+        menu->addChild(item);
+        return item;
+    };
+
+    // ---------------- header ----------------
+    section("EXPERIMENTAL (alpha)", { 255, 110, 110 });
+    note("Routing may change or break in later versions. Keep it off if unsure.");
+    {
+        auto row = newRow(23.f);
+        auto menu = rowMenu(row);
+        toggler(menu, 14.f, 11.5f, .55f, m_routingOn, [this](bool on) {
+            if (m_routingOn == on) return;
+            m_routingOn = on;
+            this->markDirty();
+            if (on) {
+                FLAlertLayer::create(
+                    "Experimental",
+                    "Routing is an <cy>experimental alpha feature</c>.\n"
+                    "While it is on, the run filters of the Settings tab are ignored: only the rules of "
+                    "this tab decide what is sent and where.",
+                    "OK"
+                )->show();
+            }
+        });
+        this->addLabel(row, "Send runs by the rules below", { 32.f, 11.5f }, .38f);
+    }
+    note("Telegram forum: chatId#topicId (e.g. -1001234567890#5). Discord: a channel id.");
+
+    // ---------------- fallback ----------------
+    section("Runs that match no rule", { 255, 200, 80 });
+    {
+        auto row = newRow(27.f);
+        this->addLabel(row, "Telegram target", { 6.f, 13.5f }, .4f);
+        auto input = field(m_fallbackTelegram, 190.f, "empty = main chat", 40, "0123456789-#", [this](std::string const& t) {
+            m_fallbackTelegram = t;
+            this->markDirty();
+        });
+        input->setPosition({ 270.f, 13.5f });
+        row->addChild(input);
+    }
+    {
+        auto row = newRow(27.f);
+        this->addLabel(row, "Discord channel", { 6.f, 13.5f }, .4f);
+        auto input = field(m_fallbackDiscord, 190.f, "empty = main channel", 40, "0123456789", [this](std::string const& t) {
+            m_fallbackDiscord = t;
+            this->markDirty();
+        });
+        input->setPosition({ 270.f, 13.5f });
+        row->addChild(input);
+    }
+    {
+        auto row = newRow(27.f);
+        this->addLabel(row, "Minimum run length (%)", { 6.f, 13.5f }, .4f);
+        auto input = numberInput(m_fallbackMin, 3, 54.f, [this](int v) {
+            if (m_fallbackMin == v) return;
+            m_fallbackMin = v;
+            this->markDirty();
+        });
+        input->setPosition({ W - 60.f, 13.5f });
+        row->addChild(input);
+    }
+
+    // ---------------- rules ----------------
+    section("Rules of this level", { 255, 200, 80 });
+    note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
+    {
+        auto row = newRow(34.f);
+        auto menu = rowMenu(row);
+        auto add = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Add rule", "goldFont.fnt", "GJ_button_01.png", .6f),
+            [this](auto) {
+                routes::Rule rule;
+                if (!m_rules.empty()) {
+                    rule = m_rules.back();
+                    rule.target.clear();
+                }
+                m_rules.push_back(rule);
+                this->markDirty();
+                this->rebuildRoutesLater();
+            }
+        );
+        add->setPosition({ W / 2, 17.f });
+        menu->addChild(add);
+    }
+
+    static char const* const kindNames[] = { "Any run", "Death", "Win", "Prog", "New best" };
+    static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
+
+    for (size_t i = 0; i < m_rules.size(); i++) {
+        // line A: on / service / target / delete
+        {
+            auto row = newRow(27.f);
+            auto menu = rowMenu(row);
+            toggler(menu, 14.f, 13.5f, .5f, m_rules[i].on, [this, i](bool on) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].on = on;
+                this->markDirty();
+            });
+            this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f)->setColor({ 255, 200, 80 });
+            smallButton(menu, m_rules[i].telegram ? "Telegram" : "Discord", 70, 90.f, 13.5f, [this, i](ButtonSprite* sprite) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].telegram = !m_rules[i].telegram;
+                sprite->setString(m_rules[i].telegram ? "Telegram" : "Discord");
+                this->markDirty();
+            });
+            auto input = field(m_rules[i].target, 170.f, "chatId#topicId / channel", 40, "0123456789-#", [this, i](std::string const& t) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].target = t;
+                this->markDirty();
+            });
+            input->setPosition({ 235.f, 13.5f });
+            row->addChild(input);
+            auto del = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", .5f),
+                [this, i](auto) {
+                    if (i >= m_rules.size()) return;
+                    m_rules.erase(m_rules.begin() + static_cast<std::ptrdiff_t>(i));
+                    this->markDirty();
+                    this->rebuildRoutesLater();
+                }
+            );
+            del->setPosition({ W - 18.f, 13.5f });
+            menu->addChild(del);
+        }
+        // line B: kind / origin / end percent range / +next
+        {
+            auto row = newRow(30.f);
+            auto menu = rowMenu(row);
+            smallButton(menu, kindNames[m_rules[i].kind], 62, 40.f, 15.f, [this, i](ButtonSprite* sprite) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].kind = (m_rules[i].kind + 1) % 5;
+                sprite->setString(kindNames[m_rules[i].kind]);
+                this->markDirty();
+            });
+            smallButton(menu, originNames[m_rules[i].origin], 74, 122.f, 15.f, [this, i](ButtonSprite* sprite) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].origin = (m_rules[i].origin + 1) % 3;
+                sprite->setString(originNames[m_rules[i].origin]);
+                this->markDirty();
+            });
+            this->addLabel(row, "end", { 175.f, 15.f }, .35f);
+            auto minInput = numberInput(m_rules[i].min, 3, 44.f, [this, i](int v) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].min = std::clamp(v, 0, 100);
+                this->markDirty();
+            });
+            minInput->setPosition({ 214.f, 15.f });
+            row->addChild(minInput);
+            this->addLabel(row, "-", { 240.f, 15.f }, .5f, { .5f, .5f });
+            auto maxInput = numberInput(m_rules[i].max, 3, 44.f, [this, i](int v) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].max = std::clamp(v, 0, 100);
+                this->markDirty();
+            });
+            maxInput->setPosition({ 266.f, 15.f });
+            row->addChild(maxInput);
+            this->addLabel(row, "%", { 286.f, 15.f }, .35f);
+            toggler(menu, 318.f, 15.f, .45f, m_rules[i].more, [this, i](bool on) {
+                if (i >= m_rules.size()) return;
+                m_rules[i].more = on;
+                this->markDirty();
+            });
+            this->addLabel(row, "+next", { 332.f, 15.f }, .35f);
+            auto line = CCLayerColor::create({ 255, 255, 255, 30 }, W, 1.f);
+            line->setPosition({ 0.f, 0.f });
+            row->addChild(line);
+        }
+    }
+    if (m_rules.empty()) note("No rules yet: press \"Add rule\".");
+
+    float total = 8.f;
+    for (auto row : rows) total += row->getContentSize().height;
+    total = std::max(total, SCROLL_H);
+    scroll->m_contentLayer->setContentSize({ SCROLL_W, total });
+    float y = total - 4.f;
+    for (auto row : rows) {
+        y -= row->getContentSize().height;
+        row->setPosition({ 4.f, y });
+        scroll->m_contentLayer->addChild(row);
+    }
+    scroll->scrollToTop();
+    scroll->m_contentLayer->setPosition(scroll->m_contentLayer->getPosition());
+
+    auto bar = Scrollbar::create(scroll);
+    bar->ignoreAnchorPointForPosition(false);
+    bar->setAnchorPoint({ .5f, .5f });
+    bar->setPosition({ 26.f + SCROLL_W + 6.f, 60.f + SCROLL_H / 2.f });
+    m_routeHolder->addChild(bar);
+}
+
 void NotifierPopup::sendToday() {
     int minLength = std::clamp(m_todayMin, 0, 100);
     this->setStatus("Sending today's runs...", { 255, 255, 255 });
@@ -948,6 +1222,11 @@ bool NotifierPopup::save() {
         }
     }
 
+    for (auto& rule : m_rules) {
+        rule.min = std::clamp(rule.min, 0, 100);
+        rule.max = std::clamp(rule.max, rule.min, 100);
+    }
+    routes::save(m_key, m_rules);
     cfg::save(m_key, m_config);
     for (auto service : { Service::Telegram, Service::Discord }) {
         auto i = index(service);
@@ -958,6 +1237,11 @@ bool NotifierPopup::save() {
 
     // global message options
     auto mod = Mod::get();
+    m_fallbackMin = std::clamp(m_fallbackMin, 0, 100);
+    mod->setSettingValue<bool>("routing-enabled", m_routingOn);
+    mod->setSettingValue<std::string>("route-fallback-telegram", m_fallbackTelegram);
+    mod->setSettingValue<std::string>("route-fallback-discord", m_fallbackDiscord);
+    mod->setSettingValue<int64_t>("route-fallback-min", m_fallbackMin);
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
     m_todayMin = std::clamp(m_todayMin, 0, 100);

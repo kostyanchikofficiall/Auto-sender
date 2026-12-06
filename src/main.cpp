@@ -4,6 +4,7 @@
 #include "Notify.hpp"
 #include "Message.hpp"
 #include "Report.hpp"
+#include "Routes.hpp"
 #include "Stats.hpp"
 #include "Today.hpp"
 
@@ -25,6 +26,7 @@ namespace {
     // Caption for a completed level; the screenshot is taken once the end screen is shown.
     std::optional<std::string> s_pendingComplete;
     std::optional<notify::Followup> s_pendingFollowup; // summary text sent after the completion photo
+    std::optional<std::vector<notify::Target>> s_pendingTargets; // routed destinations of that message
     int s_completeToken = 0; // identifies the latest completion (for the fallback timer)
 
     // Auto-send of this session's runs every N minutes (only when something new happened).
@@ -105,6 +107,8 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         fields->inCollision = false;
         s_pendingComplete.reset();
         s_pendingFollowup.reset();
+        s_pendingTargets.reset();
+        s_pendingTargets.reset();
     }
 
     // NOTE: PlayLayer has no update() of its own in the bindings, an override of it would never be
@@ -199,7 +203,11 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         double shownEnd = completed ? 100.0 : cfg::displayedPercent(rawEnd);
         bool fromZero = !practice && shownStart <= 0.0;
 
-        if (config.runMode) {
+        bool routing = routes::enabled();
+        if (routing) {
+            // the routing rules (and the "other runs" minimum length) decide instead of the filters below
+        }
+        else if (config.runMode) {
             if (shownEnd - shownStart < config.minRun) return skip("shorter than the minimum run length");
         }
         else {
@@ -234,6 +242,20 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             }
         }
 
+        std::optional<std::vector<notify::Target>> targets;
+        if (routing) {
+            bool newBest = cfg::setting<bool>("show-record") && fromZero && !completed
+                && previousBest >= 0 && endInt > previousBest;
+            routes::Run run;
+            run.kind = completed ? (isProg ? routes::Prog : routes::Beat)
+                : (newBest ? routes::Record : routes::Death);
+            run.fromZero = fromZero;
+            run.end = endInt;
+            run.length = endInt - startInt;
+            targets = routes::resolve(key, run);
+            if (targets->empty()) return skip("no routing rule matches this run");
+        }
+
         message::Info info;
         info.key = key;
         info.level = std::string(m_level->m_levelName);
@@ -256,6 +278,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             log::info("Notifier: completion message ready ({}), waiting for the end screen", isProg ? "prog" : "normal");
             s_pendingComplete = std::move(caption);
             s_pendingFollowup.reset();
+            s_pendingTargets = std::move(targets);
             if (cfg::setting<bool>("summary-enabled")) {
                 auto levelName = std::string(m_level->m_levelName);
                 int attempts = m_level->m_attempts.value();
@@ -276,12 +299,14 @@ class $modify(NotifierPlayLayer, PlayLayer) {
                     s_pendingComplete.reset();
                     auto followup = std::move(s_pendingFollowup);
                     s_pendingFollowup.reset();
-                    notify::sendScreenshot(std::move(text), std::move(followup));
+                    auto routed = std::move(s_pendingTargets);
+                    s_pendingTargets.reset();
+                    notify::sendScreenshot(std::move(text), std::move(followup), std::move(routed));
                 });
             }).detach();
         }
         else {
-            notify::sendScreenshot(std::move(caption));
+            notify::sendScreenshot(std::move(caption), std::nullopt, std::move(targets));
         }
     }
 };
@@ -295,12 +320,14 @@ class $modify(NotifierEndLevelLayer, EndLevelLayer) {
         s_pendingComplete.reset();
         auto followup = std::move(s_pendingFollowup);
         s_pendingFollowup.reset();
+        auto routed = std::move(s_pendingTargets);
+        s_pendingTargets.reset();
 
         // wait for the drop-down animation to finish
         this->runAction(CCSequence::create(
             CCDelayTime::create(1.f),
-            CallFuncExt::create([caption = std::move(caption), followup = std::move(followup)]() mutable {
-                notify::sendScreenshot(caption, followup);
+            CallFuncExt::create([caption = std::move(caption), followup = std::move(followup), routed = std::move(routed)]() mutable {
+                notify::sendScreenshot(caption, followup, routed);
             }),
             nullptr
         ));

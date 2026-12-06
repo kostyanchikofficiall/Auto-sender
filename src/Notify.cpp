@@ -99,6 +99,13 @@ namespace {
         finishCurrent();
     }
 
+    // "chatId#topicId" -> chat id and optional topic (message_thread_id)
+    std::pair<std::string, int> splitTopic(std::string const& chat) {
+        auto hash = chat.find('#');
+        if (hash == std::string::npos) return { chat, 0 };
+        return { chat.substr(0, hash), geode::utils::numFromString<int>(chat.substr(hash + 1)).unwrapOr(0) };
+    }
+
     void sendNext() {
         if (s_sending || s_queue.empty()) return;
 
@@ -120,11 +127,14 @@ namespace {
         if (!job.jpeg) {
             // text-only job (summary after a completion)
             if (job.service == Service::Telegram) {
-                req.bodyJSON(matjson::makeObject({
-                    { "chat_id", chat },
+                auto [chatId, topic] = splitTopic(chat);
+                auto body = matjson::makeObject({
+                    { "chat_id", chatId },
                     { "text", trimText(job.caption, TELEGRAM_TEXT_LIMIT) },
                     { "parse_mode", "HTML" },
-                }));
+                });
+                if (topic > 0) body["message_thread_id"] = topic;
+                req.bodyJSON(body);
                 async::spawn(
                     req.post(fmt::format("https://api.telegram.org/bot{}/sendMessage", token)),
                     [](web::WebResponse res) { onResult(Service::Telegram, std::move(res)); }
@@ -148,7 +158,9 @@ namespace {
 
         if (job.service == Service::Telegram) {
             web::MultipartForm form;
-            form.param("chat_id", chat);
+            auto [chatId, topic] = splitTopic(chat);
+            form.param("chat_id", chatId);
+            if (topic > 0) form.param("message_thread_id", std::to_string(topic));
             if (!job.caption.empty()) {
                 form.param("caption", trimText(job.caption, TELEGRAM_CAPTION_LIMIT));
             }
@@ -176,36 +188,27 @@ namespace {
         }
     }
 
-    void pushText(std::vector<Service> const& services, std::string const& tg, std::string const& dc);
+    void pushText(std::vector<notify::Target> const& targets, std::string const& tg, std::string const& dc);
 
     void enqueue(
-        ByteVector jpeg, std::string const& caption, std::vector<Service> const& services,
+        ByteVector jpeg, std::string const& caption, std::vector<notify::Target> const& targets,
         std::optional<notify::Followup> const& followup
     ) {
         if (jpeg.empty() || jpeg.size() > PHOTO_LIMIT) {
             log::warn("Notifier: screenshot is empty or larger than 8 MiB, sending the text only");
-            pushText(services, notify::escapeHtml(caption), caption);
+            pushText(targets, notify::escapeHtml(caption), caption);
         }
         else {
             auto shared = std::make_shared<ByteVector>(std::move(jpeg));
-            for (auto service : services) {
-                for (auto const& chat : cfg::chatIDs(service)) {
-                    if (s_queue.size() >= MAX_QUEUE) {
-                        log::warn("Upload queue is full, screenshot dropped");
-                        break;
-                    }
-                    s_queue.push_back({ shared, caption, service, chat, "" });
+            for (auto const& target : targets) {
+                if (s_queue.size() >= MAX_QUEUE) {
+                    log::warn("Upload queue is full, screenshot dropped");
+                    break;
                 }
+                s_queue.push_back({ shared, caption, target.service, target.chat, "" });
             }
         }
-        if (followup) {
-            for (auto service : services) {
-                for (auto const& chat : cfg::chatIDs(service)) {
-                    if (s_queue.size() >= MAX_QUEUE) break;
-                    s_queue.push_back({ nullptr, followup->telegramHtml, service, chat, followup->discordText });
-                }
-            }
-        }
+        if (followup) pushText(targets, followup->telegramHtml, followup->discordText);
         sendNext();
     }
 
@@ -284,34 +287,32 @@ namespace {
     }
 
     // Text-only jobs for every channel: `tg` for Telegram (HTML), `dc` for Discord.
-    void pushText(std::vector<Service> const& services, std::string const& tg, std::string const& dc) {
-        for (auto service : services) {
-            for (auto const& chat : cfg::chatIDs(service)) {
-                if (s_queue.size() >= MAX_QUEUE) return;
-                s_queue.push_back({ nullptr, tg, service, chat, dc });
-            }
+    void pushText(std::vector<notify::Target> const& targets, std::string const& tg, std::string const& dc) {
+        for (auto const& target : targets) {
+            if (s_queue.size() >= MAX_QUEUE) return;
+            s_queue.push_back({ nullptr, tg, target.service, target.chat, dc });
         }
     }
 
     void captureAndSend(
-        std::string caption, std::optional<notify::Followup> followup, std::vector<Service> services, int attempt
+        std::string caption, std::optional<notify::Followup> followup, std::vector<notify::Target> targets, int attempt
     ) {
         if (s_encoding.load() >= MAX_ENCODING) {
             // never lose the message: wait for the encoder, then give up on the picture only
             if (attempt < 30) {
                 std::thread([caption = std::move(caption), followup = std::move(followup),
-                             services = std::move(services), attempt]() mutable {
+                             targets = std::move(targets), attempt]() mutable {
                     std::this_thread::sleep_for(std::chrono::milliseconds(200));
                     geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
-                                              services = std::move(services), attempt]() mutable {
-                        captureAndSend(std::move(caption), std::move(followup), std::move(services), attempt + 1);
+                                              targets = std::move(targets), attempt]() mutable {
+                        captureAndSend(std::move(caption), std::move(followup), std::move(targets), attempt + 1);
                     });
                 }).detach();
                 return;
             }
             log::warn("Notifier: encoder stuck, sending the text only");
-            pushText(services, notify::escapeHtml(caption), caption);
-            if (followup) pushText(services, followup->telegramHtml, followup->discordText);
+            pushText(targets, notify::escapeHtml(caption), caption);
+            if (followup) pushText(targets, followup->telegramHtml, followup->discordText);
             sendNext();
             return;
         }
@@ -322,28 +323,28 @@ namespace {
             if (attempt < 3) {
                 // try again on the next frame
                 geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
-                                          services = std::move(services), attempt]() mutable {
-                    captureAndSend(std::move(caption), std::move(followup), std::move(services), attempt + 1);
+                                          targets = std::move(targets), attempt]() mutable {
+                    captureAndSend(std::move(caption), std::move(followup), std::move(targets), attempt + 1);
                 });
                 return;
             }
             // last resort: the text must not be lost
-            pushText(services, notify::escapeHtml(caption), caption);
-            if (followup) pushText(services, followup->telegramHtml, followup->discordText);
+            pushText(targets, notify::escapeHtml(caption), caption);
+            if (followup) pushText(targets, followup->telegramHtml, followup->discordText);
             sendNext();
             return;
         }
 
         s_encoding++;
-        std::thread([img = std::move(*raw), caption = std::move(caption), services = std::move(services),
+        std::thread([img = std::move(*raw), caption = std::move(caption), targets = std::move(targets),
                      followup = std::move(followup)]() mutable {
             downscale(img);
             auto jpeg = encodeJPEG(img);
             s_encoding--;
             geode::queueInMainThread(
-                [jpeg = std::move(jpeg), caption = std::move(caption), services = std::move(services),
+                [jpeg = std::move(jpeg), caption = std::move(caption), targets = std::move(targets),
                  followup = std::move(followup)]() mutable {
-                    enqueue(std::move(jpeg), caption, services, followup);
+                    enqueue(std::move(jpeg), caption, targets, followup);
                 }
             );
         }).detach();
@@ -351,12 +352,18 @@ namespace {
 }
 
 namespace notify {
-    void sendScreenshot(std::string caption, std::optional<Followup> followup) {
-        std::vector<Service> services;
-        for (auto service : { Service::Telegram, Service::Discord }) {
-            if (cfg::serviceReady(service)) services.push_back(service);
+    void sendScreenshot(std::string caption, std::optional<Followup> followup, std::optional<std::vector<Target>> routed) {
+        std::vector<Target> targets;
+        if (routed) {
+            targets = std::move(*routed);
         }
-        if (services.empty()) {
+        else {
+            for (auto service : { Service::Telegram, Service::Discord }) {
+                if (!cfg::serviceReady(service)) continue;
+                for (auto const& chat : cfg::chatIDs(service)) targets.push_back({ service, chat });
+            }
+        }
+        if (targets.empty()) {
             notifyError("Notifier: no service is set up (open the pause menu -> Telegram button)");
             return;
         }
@@ -364,15 +371,15 @@ namespace notify {
         // A short delay lets other mods (hitboxes on death) draw before the picture is taken.
         auto delay = cfg::setting<int64_t>("screenshot-delay-ms");
         if (delay <= 0) {
-            captureAndSend(std::move(caption), std::move(followup), std::move(services), 0);
+            captureAndSend(std::move(caption), std::move(followup), std::move(targets), 0);
             return;
         }
         std::thread([delay, caption = std::move(caption), followup = std::move(followup),
-                     services = std::move(services)]() mutable {
+                     targets = std::move(targets)]() mutable {
             std::this_thread::sleep_for(std::chrono::milliseconds(delay));
             geode::queueInMainThread([caption = std::move(caption), followup = std::move(followup),
-                                      services = std::move(services)]() mutable {
-                captureAndSend(std::move(caption), std::move(followup), std::move(services), 0);
+                                      targets = std::move(targets)]() mutable {
+                captureAndSend(std::move(caption), std::move(followup), std::move(targets), 0);
             });
         }).detach();
     }
