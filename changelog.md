@@ -1,3 +1,6 @@
+# v7.0.0 beta 2
+- Easter egg: "Bouncing cat" setting (off by default) in the mod settings in Geode
+
 # v7.0.0 beta 1
 - Routes is a beta now (still off by default)
 - New switch "Also send by the Settings rules (main chats)": with routing on, runs that pass the run filters of the Settings tab are also sent to the main chat / channel of the Services tab. A target that already got the run by a rule is not sent to twice. Text stats still go to the main chat

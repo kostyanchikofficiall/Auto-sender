@@ -8,12 +8,15 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-beta.1",
+	"version": "v7.0.0-beta.2",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
 		"sprites": [
 			"resources/*.png"
+		],
+		"files": [
+			"resources/*.mp3"
 		]
 	},
 	"settings": {
@@ -99,6 +102,12 @@
 			"name": "New best message",
 			"description": "A run from 0% that beats your best percent. Extra placeholder: {oldBest}",
 			"default": "{player} just got new best on {level}! {percent}%! (Old record {oldBest}%){statsText}"
+		},
+		"bouncing-cat": {
+			"type": "bool",
+			"name": "Bouncing cat (easter egg)",
+			"description": "A small half-transparent cat bounces around the main menu. Tap it...",
+			"default": false
 		},
 		"routing-enabled": {
 			"type": "bool",
