@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-alpha.3",
+	"version": "v7.0.0-beta.1",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -102,8 +102,14 @@
 		},
 		"routing-enabled": {
 			"type": "bool",
-			"name": "Routing by rules (EXPERIMENTAL, alpha)",
+			"name": "Routing by rules (BETA)",
 			"description": "Send runs to different channels / forum topics by rules. Set it up in the pause menu -> Telegram button -> Routes",
+			"default": false
+		},
+		"routing-base": {
+			"type": "bool",
+			"name": "Routing: also send by the Settings rules",
+			"description": "With routing on, runs that pass the run filters of the Settings tab are also sent to the main chat / channel",
 			"default": false
 		},
 		"route-fallback-telegram": {

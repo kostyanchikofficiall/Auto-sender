@@ -115,6 +115,7 @@ protected:
     // Routes tab (experimental): rules of this level + global routing options
     std::vector<routes::Rule> m_rules;
     bool m_routingOn = false;
+    bool m_routingBase = false;
     std::string m_fallbackTelegram;
     std::string m_fallbackDiscord;
     int m_fallbackMin = 10;

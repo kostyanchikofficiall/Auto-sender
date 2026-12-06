@@ -216,6 +216,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_progs = history::list(m_key);
     m_rules = routes::load(m_key);
     m_routingOn = routes::enabled();
+    m_routingBase = cfg::setting<bool>("routing-base");
     m_fallbackTelegram = cfg::setting<std::string>("route-fallback-telegram");
     m_fallbackDiscord = cfg::setting<std::string>("route-fallback-discord");
     m_fallbackMin = static_cast<int>(cfg::setting<int64_t>("route-fallback-min"));
@@ -999,8 +1000,8 @@ void NotifierPopup::buildRouteRows() {
     };
 
     // ---------------- header ----------------
-    section("EXPERIMENTAL (alpha)", { 255, 110, 110 });
-    note("Routing may change or break in later versions. Keep it off if unsure.");
+    section("BETA", { 255, 200, 80 });
+    note("Routing is still being tested and may change. Keep it off if unsure.");
     {
         auto row = newRow(23.f);
         auto menu = rowMenu(row);
@@ -1011,15 +1012,27 @@ void NotifierPopup::buildRouteRows() {
             if (on) {
                 FLAlertLayer::create(
                     "Experimental",
-                    "Routing is an <cy>experimental alpha feature</c>.\n"
-                    "While it is on, the run filters of the Settings tab are ignored: only the rules of "
-                    "this tab decide what is sent and where.",
+                    "Routing is a <cy>beta feature</c>.\n"
+                    "While it is on, the run filters of the Settings tab are ignored and only the rules of "
+                    "this tab decide where runs go. Switch on \"Also send by the Settings rules\" to keep "
+                    "the main chats working as before as well.",
                     "OK"
                 )->show();
             }
         });
         this->addLabel(row, "Send runs by the rules below", { 32.f, 11.5f }, .38f);
     }
+    {
+        auto row = newRow(23.f);
+        auto menu = rowMenu(row);
+        toggler(menu, 14.f, 11.5f, .55f, m_routingBase, [this](bool on) {
+            if (m_routingBase == on) return;
+            m_routingBase = on;
+            this->markDirty();
+        });
+        this->addLabel(row, "Also send by the Settings rules (main chats)", { 32.f, 11.5f }, .38f);
+    }
+    note("Runs that pass the Settings-tab filters also go to the main chat / channel (never twice).");
     note("Telegram forum: chatId#topicId (e.g. -1001234567890#5). Discord: a channel id.");
 
     // ---------------- fallback ----------------
@@ -1524,6 +1537,7 @@ bool NotifierPopup::save() {
     auto mod = Mod::get();
     m_fallbackMin = std::clamp(m_fallbackMin, 0, 100);
     mod->setSettingValue<bool>("routing-enabled", m_routingOn);
+    mod->setSettingValue<bool>("routing-base", m_routingBase);
     mod->setSettingValue<std::string>("route-fallback-telegram", m_fallbackTelegram);
     mod->setSettingValue<std::string>("route-fallback-discord", m_fallbackDiscord);
     mod->setSettingValue<int64_t>("route-fallback-min", m_fallbackMin);

@@ -1,3 +1,7 @@
+# v7.0.0 beta 1
+- Routes is a beta now (still off by default)
+- New switch "Also send by the Settings rules (main chats)": with routing on, runs that pass the run filters of the Settings tab are also sent to the main chat / channel of the Services tab. A target that already got the run by a rule is not sent to twice. Text stats still go to the main chat
+
 # v7.0.0 alpha 3
 - Routes: the name suggested by "New" is now readable: "25%+ с нуля", "Ран 33%+", "Новые бесты" (Discord: "25-с-нуля", "ран-33", "новые-бесты")
 - **Hashtag is now per level**: the field in the Extra section of Settings belongs to the level you are in. Levels without their own hashtag use the old global one (from the mod settings) until you save one

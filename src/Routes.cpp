@@ -24,7 +24,7 @@ namespace routes {
         return cfg::setting<bool>("routing-enabled");
     }
 
-    std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run) {
+    std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run, bool mainFallback) {
         auto usable = [](Service service) {
             return cfg::serviceEnabled(service) && !cfg::token(service).empty();
         };
@@ -48,7 +48,7 @@ namespace routes {
         if (run.length < cfg::setting<int64_t>("route-fallback-min")) return out;
         auto telegram = cfg::splitChats(cfg::setting<std::string>("route-fallback-telegram"));
         auto discord = cfg::splitChats(cfg::setting<std::string>("route-fallback-discord"));
-        if (telegram.empty() && discord.empty()) {
+        if (telegram.empty() && discord.empty() && mainFallback) {
             // not set: the main channels of the Services tab
             telegram = cfg::chatIDs(Service::Telegram);
             discord = cfg::chatIDs(Service::Discord);

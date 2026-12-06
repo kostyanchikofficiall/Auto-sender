@@ -138,5 +138,6 @@ namespace routes {
     void save(std::string const& levelKey, std::vector<Rule> const& rules);
     bool enabled();
     // The channels one run is sent to (empty = nowhere). Needs Notify.hpp.
-    std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run);
+    // `mainFallback`: runs that match no rule go to the main chats when no "other runs" target is set.
+    std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run, bool mainFallback = true);
 }

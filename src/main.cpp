@@ -203,22 +203,23 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         double shownEnd = completed ? 100.0 : cfg::displayedPercent(rawEnd);
         bool fromZero = !practice && shownStart <= 0.0;
 
+        // The base filters (Settings tab) decide what goes to the main chats. With routing on they
+        // only matter when "also send by the Settings rules" is switched on.
         bool routing = routes::enabled();
-        if (routing) {
-            // the routing rules (and the "other runs" minimum length) decide instead of the filters below
-        }
-        else if (config.runMode) {
-            if (shownEnd - shownStart < config.minRun) return skip("shorter than the minimum run length");
+        bool baseOn = !routing || cfg::setting<bool>("routing-base");
+        char const* baseReason = nullptr;
+        if (config.runMode) {
+            if (shownEnd - shownStart < config.minRun) baseReason = "shorter than the minimum run length";
         }
         else {
             size_t row = std::min(startPos.activeRow, config.rowOn.size() - 1);
-            if (!config.rowOn[row]) return skip("this start position is switched off");
-            if (shownEnd < config.rowMin[row]) return skip("below the minimum end % of this start position");
-            if (fromZero && !completed && cfg::setting<bool>("only-best")
-                && std::floor(rawEnd) <= previousBest) {
-                return skip("not better than your best run");
+            if (!config.rowOn[row]) baseReason = "this start position is switched off";
+            else if (shownEnd < config.rowMin[row]) baseReason = "below the minimum end % of this start position";
+            else if (fromZero && !completed && cfg::setting<bool>("only-best") && std::floor(rawEnd) <= previousBest) {
+                baseReason = "not better than your best run";
             }
         }
+        if (!routing && baseReason) return skip(baseReason);
 
         auto startText = cfg::formatPercent(shownStart);
         auto endText = completed ? std::string("100") : cfg::formatPercent(shownEnd);
@@ -252,7 +253,19 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             run.fromZero = fromZero;
             run.end = endInt;
             run.length = endInt - startInt;
-            targets = routes::resolve(key, run);
+            targets = routes::resolve(key, run, !baseOn);
+            if (baseOn && !baseReason) {
+                // the main chats / channels of the Services tab get it too (once)
+                for (auto service : { cfg::Service::Telegram, cfg::Service::Discord }) {
+                    if (!cfg::serviceReady(service)) continue;
+                    for (auto const& chat : cfg::chatIDs(service)) {
+                        bool have = std::any_of(targets->begin(), targets->end(), [&](notify::Target const& t) {
+                            return t.service == service && t.chat == chat;
+                        });
+                        if (!have) targets->push_back({ service, chat });
+                    }
+                }
+            }
             if (targets->empty()) return skip("no routing rule matches this run");
         }
 
