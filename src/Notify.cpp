@@ -427,6 +427,71 @@ namespace notify {
         );
     }
 
+    void createTopic(Service service, std::string reference, std::string name, Function<void(bool, std::string)> callback) {
+        auto token = cfg::token(service);
+        if (token.empty() || reference.empty() || name.empty()) {
+            callback(false, "Needs a token, a main chat / channel (Services tab) and a name");
+            return;
+        }
+        auto cb = std::make_shared<Function<void(bool, std::string)>>(std::move(callback));
+
+        if (service == Service::Telegram) {
+            auto chatId = splitTopic(reference).first;
+            auto req = web::WebRequest();
+            req.timeout(asp::Duration::fromSecsF32(20.f));
+            req.bodyJSON(matjson::makeObject({ { "chat_id", chatId }, { "name", name } }));
+            async::spawn(
+                req.post(fmt::format("https://api.telegram.org/bot{}/createForumTopic", token)),
+                [cb, chatId](web::WebResponse res) {
+                    if (!res.ok()) return (*cb)(false, describeError(res));
+                    if (auto json = res.json(); json.isOk()) {
+                        auto id = json.unwrap()["result"]["message_thread_id"].asInt();
+                        if (id.isOk()) return (*cb)(true, fmt::format("{}#{}", chatId, id.unwrap()));
+                    }
+                    (*cb)(false, "Telegram answered without a topic id");
+                }
+            );
+            return;
+        }
+
+        // Discord: find the server of the reference channel, then create a text channel there
+        auto make = [token]() {
+            auto req = web::WebRequest();
+            req.timeout(asp::Duration::fromSecsF32(20.f));
+            req.header("Authorization", "Bot " + token);
+            req.userAgent(DISCORD_UA);
+            return req;
+        };
+        async::spawn(
+            make().get(fmt::format("https://discord.com/api/v10/channels/{}", reference)),
+            [cb, make, name](web::WebResponse res) {
+                if (!res.ok()) return (*cb)(false, describeError(res));
+                std::string guild;
+                if (auto json = res.json(); json.isOk()) {
+                    auto value = json.unwrap()["guild_id"].asString();
+                    if (value.isOk()) guild = value.unwrap();
+                }
+                if (guild.empty()) return (*cb)(false, "Could not find the Discord server of the main channel");
+
+                auto clean = name;
+                for (auto& c : clean) if (c == ' ') c = '-';
+                auto req = make();
+                req.bodyJSON(matjson::makeObject({ { "name", clean }, { "type", 0 } }));
+                async::spawn(
+                    req.post(fmt::format("https://discord.com/api/v10/guilds/{}/channels", guild)),
+                    [cb](web::WebResponse res) {
+                        if (!res.ok()) return (*cb)(false, describeError(res));
+                        if (auto json = res.json(); json.isOk()) {
+                            auto id = json.unwrap()["id"].asString();
+                            if (id.isOk()) return (*cb)(true, id.unwrap());
+                        }
+                        (*cb)(false, "Discord answered without a channel id");
+                    }
+                );
+            }
+        );
+    }
+
     void sendTest(Service service, std::string token, std::string chatText, Function<void(bool, std::string)> callback) {
         auto chats = cfg::splitChats(chatText);
         if (token.empty() || chats.empty()) {

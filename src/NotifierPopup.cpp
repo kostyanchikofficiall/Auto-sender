@@ -112,6 +112,49 @@ namespace {
         }
     };
 
+    // Asks for a name (a topic / channel to create).
+    class NamePopup : public Popup {
+    public:
+        static NamePopup* create(std::string name, std::function<void(std::string)> onCreate) {
+            auto ret = new NamePopup();
+            if (ret->init(std::move(name), std::move(onCreate))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+    protected:
+        bool init(std::string name, std::function<void(std::string)> onCreate) {
+            if (!Popup::init(320.f, 150.f, "GJ_square02.png")) return false;
+            this->setTitle("Create a topic / channel");
+            auto size = m_mainLayer->getContentSize();
+
+            auto input = TextInput::create(250.f, "Name");
+            input->setMaxCharCount(60);
+            input->setString(name);
+            input->setPosition({ size.width / 2, size.height - 64.f });
+            m_mainLayer->addChild(input);
+
+            auto menu = CCMenu::create();
+            menu->setPosition({ 0.f, 0.f });
+            m_mainLayer->addChild(menu);
+            auto create = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create("Create", "goldFont.fnt", "GJ_button_01.png", .7f),
+                [this, input, onCreate](auto) {
+                    auto text = input->getString();
+                    if (text.empty()) return;
+                    onCreate(text);
+                    this->onClose(nullptr);
+                }
+            );
+            create->setPosition({ size.width / 2, 34.f });
+            menu->addChild(create);
+            return true;
+        }
+    };
+
     char const* serviceTitle(Service service) {
         return service == Service::Telegram ? "Telegram" : "Discord";
     }
@@ -746,6 +789,49 @@ void NotifierPopup::removeRule(size_t index) {
     })) popup->show();
 }
 
+void NotifierPopup::createTopicFor(size_t index) {
+    if (index >= m_rules.size()) return;
+    auto rule = m_rules[index];
+    auto service = rule.telegram ? Service::Telegram : Service::Discord;
+
+    // the chat to create it in: the one already written in the target, else the main chat
+    std::string reference = rule.target;
+    if (rule.telegram) {
+        auto hash = reference.find('#');
+        if (hash != std::string::npos) reference.resize(hash);
+    }
+    if (reference.empty()) {
+        auto chats = cfg::splitChats(m_chat[this->index(service)]);
+        if (!chats.empty()) reference = chats.front();
+    }
+    if (reference.empty()) {
+        this->setStatus("Set the main chat / channel on the Services tab first", { 255, 110, 110 });
+        return;
+    }
+    if (m_token[this->index(service)] != cfg::token(service)) {
+        this->setStatus("Press Save first (the new token is not saved yet)", { 255, 200, 80 });
+        return;
+    }
+
+    static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
+    auto name = fmt::format("{} {}-{}%", originNames[rule.origin], rule.min, rule.max);
+    if (auto popup = NamePopup::create(name, [this, index, service, reference](std::string text) {
+        this->setStatus("Creating...", { 255, 255, 255 });
+        notify::createTopic(service, reference, text, [self = Ref(this), index](bool ok, std::string result) {
+            if (!ok) {
+                self->setStatus(result, { 255, 110, 110 });
+                return;
+            }
+            if (index < self->m_rules.size()) {
+                self->m_rules[index].target = result;
+                self->markDirty();
+                self->rebuildRoutesLater();
+            }
+            self->setStatus("Created: " + result + " (press Save)", { 120, 255, 120 });
+        });
+    })) popup->show();
+}
+
 void NotifierPopup::runTopicAction(routes::Rule const& rule, int action) {
     auto target = notify::Target{ rule.telegram ? Service::Telegram : Service::Discord, rule.target };
     auto doIt = [self = Ref(this), target, action]() {
@@ -916,7 +1002,8 @@ void NotifierPopup::buildRouteRows() {
     // ---------------- rules ----------------
     section("Rules of this level", { 255, 200, 80 });
     note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
-    note("The box on the left switches a rule off for a while (gray #N). X removes it.");
+    note("New: the bot creates a topic / channel and fills in the target. X removes the rule.");
+    note("The box on the left switches a rule off for a while (its #N turns gray).");
     {
         auto row = newRow(34.f);
         auto menu = rowMenu(row);
@@ -964,8 +1051,14 @@ void NotifierPopup::buildRouteRows() {
                 m_rules[i].target = t;
                 this->markDirty();
             });
-            input->setPosition({ 235.f, 13.5f });
+            input->setPosition({ 222.f, 13.5f });
             row->addChild(input);
+            auto create = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create("New", "goldFont.fnt", "GJ_button_02.png", .45f),
+                [this, i](auto) { this->createTopicFor(i); }
+            );
+            create->setPosition({ W - 62.f, 13.5f });
+            menu->addChild(create);
             auto del = CCMenuItemExt::createSpriteExtra(
                 ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", .5f),
                 [this, i](auto) { this->removeRule(i); }

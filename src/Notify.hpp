@@ -46,6 +46,14 @@ namespace notify {
     enum class TopicAction { Close, Delete };
     void manageTopic(Target target, TopicAction action, geode::Function<void(bool, std::string)> callback);
 
+    // Creates a Telegram forum topic in the chat `reference` (a chat id) or a Discord text channel
+    // in the same server as the channel `reference`. The callback gets (ok, new target or error);
+    // the new target is "chatId#topicId" for Telegram or the channel id for Discord.
+    void createTopic(
+        cfg::Service service, std::string reference, std::string name,
+        geode::Function<void(bool, std::string)> callback
+    );
+
     // Escapes & < > for Telegram's HTML parse mode.
     std::string escapeHtml(std::string const& text);
 

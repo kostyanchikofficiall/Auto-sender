@@ -1,4 +1,5 @@
 # v7.0.0 alpha 2
+- Routes: the **New** button of a rule makes the bot create a Telegram forum topic (in the chat written in the target, else the main chat) or a Discord text channel (in the server of the main channel) and writes its id into the target. Needs the "Manage topics" / "Manage channels" right
 - Routes: removing a rule (X) whose topic / channel is used by no other rule asks what to do with it: remove the rule only, **close the topic** (Telegram) or **delete the topic / channel** (with a "Delete forever?" confirmation). The bot needs the "Manage topics" / "Manage channels" right. The main chat, the General topic and targets used by other rules are never touched
 - Routes: the box next to a rule switches it off temporarily (its #N turns gray); a note in the tab explains it
 

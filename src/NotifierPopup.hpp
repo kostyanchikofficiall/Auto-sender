@@ -32,6 +32,7 @@ protected:
     void buildRouteRows();
     void rebuildRoutesLater();
     void removeRule(size_t index);
+    void createTopicFor(size_t index);
     void runTopicAction(routes::Rule const& rule, int action);
     void buildProgRows();
     void rebuildProgsLater();
