@@ -1,4 +1,5 @@
 # v7.0.0 beta 5
+- Fix: buttons of a rule no longer overlap (smaller, re-spaced); switching between "This level" and "All levels" keeps the scroll position
 - Routes: **Test run** (shows where a run would go), **Presets**, **Copy from level**, **Up / Dn / Copy / Fold** for each rule, a name for each rule, red warnings for rules without a target, with min above max or duplicated
 - Routes: **global rules** for all levels (checked after the rules of the level; "Use the global rules on this level too")
 - Routes: the list no longer jumps to the top when you add, move or delete a rule

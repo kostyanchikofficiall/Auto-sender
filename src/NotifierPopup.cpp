@@ -1332,7 +1332,7 @@ void NotifierPopup::buildRouteRows() {
     auto smallButton = [&](CCMenu* menu, std::string const& text, int width, float x, float y,
                            std::function<void(ButtonSprite*)> action, char const* bg = "GJ_button_04.png") {
         auto item = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create(text.c_str(), width, true, "bigFont.fnt", bg, 22.f, .42f),
+            ButtonSprite::create(text.c_str(), width, true, "bigFont.fnt", bg, 20.f, .32f),
             [action](CCMenuItemSpriteExtra* self) { action(static_cast<ButtonSprite*>(self->getNormalImage())); }
         );
         item->setPosition({ x, y });
@@ -1388,7 +1388,6 @@ void NotifierPopup::buildRouteRows() {
         this->addLabel(row, "Editing", { 6.f, 15.f }, .4f);
         smallButton(menu, m_editGlobal ? "All levels (global)" : "This level", 150, 160.f, 15.f, [this](ButtonSprite*) {
             m_editGlobal = !m_editGlobal;
-            m_routeScroll = nullptr; // start from the top
             this->rebuildRoutesLater();
         });
     }
@@ -1484,7 +1483,7 @@ void NotifierPopup::buildRouteRows() {
     note("Export copies the rules to the clipboard (and saves routes-export.txt). Import takes them from there.");
 
     static char const* const kindNames[] = { "Any run", "Death", "Win", "Prog", "New best" };
-    static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
+    static char const* const originNames[] = { "Any start", "From 0%", "Not 0%" };
     static char const* const quietNames[] = { "Quiet: global", "Quiet: send", "Quiet: skip", "Quiet: save", "Quiet: silent" };
 
     // what is wrong with a rule (empty = nothing)
@@ -1553,12 +1552,12 @@ void NotifierPopup::buildRouteRows() {
                 "{} {} {} {}-{}{} {}", rule.telegram ? "TG" : "DC", kindNames[rule.kind], originNames[rule.origin],
                 rule.min, rule.max, rule.byLength ? " len" : "", rule.label.empty() ? rule.target : rule.label
             );
-            if (summary.size() > 46) summary = summary.substr(0, 45) + "~";
+            if (summary.size() > 40) summary = summary.substr(0, 39) + "~";
             this->addLabel(row, summary, { 52.f, 13.5f }, .3f, { 0.f, .5f }, "chatFont.fnt");
-            smallButton(menu, "Open", 34, 262.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
-            smallButton(menu, "Up", 24, 293.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
-            smallButton(menu, "Dn", 24, 320.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
-            smallButton(menu, "Copy", 36, 350.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
+            smallButton(menu, "Open", 30, 236.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
+            smallButton(menu, "Up", 20, 272.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
+            smallButton(menu, "Dn", 20, 304.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
+            smallButton(menu, "Copy", 30, 340.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
             auto del = CCMenuItemExt::createSpriteExtra(
                 ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", .4f),
                 [this, i](auto) { this->removeRule(i); }
@@ -1583,7 +1582,7 @@ void NotifierPopup::buildRouteRows() {
                 number->setColor(on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
                 this->markDirty();
             });
-            smallButton(menu, list[i].telegram ? "Telegram" : "Discord", 70, 90.f, 13.5f, [this, i](ButtonSprite* sprite) {
+            smallButton(menu, list[i].telegram ? "Telegram" : "Discord", 56, 96.f, 13.5f, [this, i](ButtonSprite* sprite) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].telegram = !list[i].telegram;
@@ -1615,21 +1614,21 @@ void NotifierPopup::buildRouteRows() {
         {
             auto row = newRow(30.f);
             auto menu = rowMenu(row);
-            smallButton(menu, kindNames[list[i].kind], 62, 40.f, 15.f, [this, i](ButtonSprite* sprite) {
+            smallButton(menu, kindNames[list[i].kind], 50, 32.f, 15.f, [this, i](ButtonSprite* sprite) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].kind = (list[i].kind + 1) % 5;
                 sprite->setString(kindNames[list[i].kind]);
                 this->markDirty();
             });
-            smallButton(menu, originNames[list[i].origin], 74, 122.f, 15.f, [this, i](ButtonSprite* sprite) {
+            smallButton(menu, originNames[list[i].origin], 56, 104.f, 15.f, [this, i](ButtonSprite* sprite) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].origin = (list[i].origin + 1) % 3;
                 sprite->setString(originNames[list[i].origin]);
                 this->markDirty();
             });
-            smallButton(menu, list[i].byLength ? "len" : "end", 30, 184.f, 15.f, [this, i](ButtonSprite* sprite) {
+            smallButton(menu, list[i].byLength ? "len" : "end", 24, 158.f, 15.f, [this, i](ButtonSprite* sprite) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].byLength = !list[i].byLength;
@@ -1642,49 +1641,49 @@ void NotifierPopup::buildRouteRows() {
                 list[i].min = std::clamp(v, 0, 100);
                 this->markDirty();
             });
-            minInput->setPosition({ 214.f, 15.f });
+            minInput->setPosition({ 198.f, 15.f });
             row->addChild(minInput);
-            this->addLabel(row, "-", { 240.f, 15.f }, .5f, { .5f, .5f });
+            this->addLabel(row, "-", { 222.f, 15.f }, .5f, { .5f, .5f });
             auto maxInput = numberInput(list[i].max, 3, 44.f, [this, i](int v) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].max = std::clamp(v, 0, 100);
                 this->markDirty();
             });
-            maxInput->setPosition({ 266.f, 15.f });
+            maxInput->setPosition({ 246.f, 15.f });
             row->addChild(maxInput);
-            this->addLabel(row, "%", { 286.f, 15.f }, .35f);
-            toggler(menu, 318.f, 15.f, .45f, list[i].more, [this, i](bool on) {
+            this->addLabel(row, "%", { 268.f, 15.f }, .35f);
+            toggler(menu, 296.f, 15.f, .45f, list[i].more, [this, i](bool on) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].more = on;
                 this->markDirty();
             });
-            this->addLabel(row, "+next", { 332.f, 15.f }, .35f);
+            this->addLabel(row, "+next", { 310.f, 15.f }, .35f);
         }
         // line C: name / quiet hours / move, copy, fold
         {
             auto row = newRow(27.f);
             auto menu = rowMenu(row);
-            auto input = field(list[i].label, 120.f, "name (optional)", 30, "", [this, i](std::string const& t) {
+            auto input = field(list[i].label, 110.f, "name (optional)", 30, "", [this, i](std::string const& t) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].label = routes::cleanLabel(t);
                 this->markDirty();
             });
-            input->setPosition({ 70.f, 13.5f });
+            input->setPosition({ 56.f, 13.5f });
             row->addChild(input);
-            smallButton(menu, quietNames[list[i].quiet], 96, 188.f, 13.5f, [this, i](ButtonSprite* sprite) {
+            smallButton(menu, quietNames[list[i].quiet], 80, 160.f, 13.5f, [this, i](ButtonSprite* sprite) {
                 auto& list = this->rules();
                 if (i >= list.size()) return;
                 list[i].quiet = (list[i].quiet + 1) % 5;
                 sprite->setString(quietNames[list[i].quiet]);
                 this->markDirty();
             });
-            smallButton(menu, "Up", 24, 262.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
-            smallButton(menu, "Dn", 24, 289.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
-            smallButton(menu, "Copy", 36, 319.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
-            smallButton(menu, "Fold", 34, 358.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
+            smallButton(menu, "Up", 20, 232.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
+            smallButton(menu, "Dn", 20, 266.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
+            smallButton(menu, "Copy", 30, 306.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
+            smallButton(menu, "Fold", 28, 352.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
         }
         // warning
         if (auto text = problem(i); !text.empty()) {
