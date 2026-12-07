@@ -136,7 +136,9 @@ namespace routes {
     // ---- glue (Routes.cpp) ----
     std::vector<Rule> load(std::string const& levelKey);
     void save(std::string const& levelKey, std::vector<Rule> const& rules);
-    bool enabled();
+    // Routing on/off for one level (the mod setting is the default for levels without their own choice).
+    bool enabled(std::string const& levelKey);
+    void setEnabled(std::string const& levelKey, bool on);
     // The channels one run is sent to (empty = nowhere). Needs Notify.hpp.
     // `mainFallback`: runs that match no rule go to the main chats when no "other runs" target is set.
     std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run, bool mainFallback = true);

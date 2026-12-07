@@ -215,7 +215,7 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_sessionPerLevel = cfg::setting<bool>("session-per-level");
     m_progs = history::list(m_key);
     m_rules = routes::load(m_key);
-    m_routingOn = routes::enabled();
+    m_routingOn = routes::enabled(m_key);
     m_routingBase = cfg::setting<bool>("routing-base");
     m_fallbackTelegram = cfg::setting<std::string>("route-fallback-telegram");
     m_fallbackDiscord = cfg::setting<std::string>("route-fallback-discord");
@@ -1020,7 +1020,7 @@ void NotifierPopup::buildRouteRows() {
                 )->show();
             }
         });
-        this->addLabel(row, "Send runs by the rules below", { 32.f, 11.5f }, .38f);
+        this->addLabel(row, "Use routing on this level", { 32.f, 11.5f }, .38f);
     }
     {
         auto row = newRow(23.f);
@@ -1536,7 +1536,7 @@ bool NotifierPopup::save() {
     // global message options
     auto mod = Mod::get();
     m_fallbackMin = std::clamp(m_fallbackMin, 0, 100);
-    mod->setSettingValue<bool>("routing-enabled", m_routingOn);
+    routes::setEnabled(m_key, m_routingOn);
     mod->setSettingValue<bool>("routing-base", m_routingBase);
     mod->setSettingValue<std::string>("route-fallback-telegram", m_fallbackTelegram);
     mod->setSettingValue<std::string>("route-fallback-discord", m_fallbackDiscord);

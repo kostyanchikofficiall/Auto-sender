@@ -20,8 +20,15 @@ namespace routes {
         Mod::get()->setSavedValue<std::string>(saveKey(levelKey), serialize(rules));
     }
 
-    bool enabled() {
+    bool enabled(std::string const& levelKey) {
+        auto mod = Mod::get();
+        auto key = "lvl-" + levelKey + "-routing";
+        if (mod->hasSavedValue(key)) return mod->getSavedValue<bool>(key);
         return cfg::setting<bool>("routing-enabled");
+    }
+
+    void setEnabled(std::string const& levelKey, bool on) {
+        Mod::get()->setSavedValue<bool>("lvl-" + levelKey + "-routing", on);
     }
 
     std::vector<notify::Target> resolve(std::string const& levelKey, Run const& run, bool mainFallback) {

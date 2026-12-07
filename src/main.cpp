@@ -205,7 +205,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
 
         // The base filters (Settings tab) decide what goes to the main chats. With routing on they
         // only matter when "also send by the Settings rules" is switched on.
-        bool routing = routes::enabled();
+        bool routing = routes::enabled(key);
         bool baseOn = !routing || cfg::setting<bool>("routing-base");
         char const* baseReason = nullptr;
         if (config.runMode) {

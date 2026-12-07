@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-beta.3",
+	"version": "v7.0.0-beta.4",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -111,7 +111,7 @@
 		},
 		"routing-enabled": {
 			"type": "bool",
-			"name": "Routing by rules (BETA)",
+			"name": "Routing by rules - default for new levels (BETA)",
 			"description": "Send runs to different channels / forum topics by rules. Set it up in the pause menu -> Telegram button -> Routes",
 			"default": false
 		},
