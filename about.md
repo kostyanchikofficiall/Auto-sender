@@ -1,4 +1,4 @@
-# Telegram Death Notifier
+# Auto Sender to Socials
 
 Sends a **screenshot and a caption to your Telegram and/or Discord channels** when you die, get a good run or beat a level. Everything is set up inside the game: pause a level and press the **Telegram** button.
 

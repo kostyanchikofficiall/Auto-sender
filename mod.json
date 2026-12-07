@@ -6,10 +6,10 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"id": "custom.tg-death-notifier",
-	"name": "Telegram Death Notifier",
+	"id": "kostyanchik.socials-sender",
+	"name": "Auto Sender to Socials",
 	"version": "v7.0.0",
-	"developer": "custom",
+	"developer": "Kostyanchik",
 	"description": "Sends screenshots of your deaths, runs and level completions to Telegram and Discord channels",
 	"tags": [
 		"online",

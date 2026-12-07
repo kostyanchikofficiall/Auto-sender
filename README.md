@@ -1,4 +1,4 @@
-# Telegram/Discord Death Notifier для GD 2.2091 / Geode v6
+# Auto Sender to Socials (Telegram / Discord) для GD 2.2091 / Geode v6
 
 Мод заново написан под новую версию игры по поведению оригинального
 `m3reana.tg-death-notifier` v1.1.0. Исходники оригинала недоступны, это
@@ -20,7 +20,7 @@
 3. Откройте вкладку **Actions**. Сборка запустится сама и займёт ~10–15 минут
    (Windows, macOS, iOS, Android 32/64).
 4. Когда появится зелёная галочка, откройте запуск и скачайте артефакт
-   **Build Output**. Внутри будет `custom.tg-death-notifier.geode`.
+   **Build Output**. Внутри будет `kostyanchik.socials-sender.geode`.
 5. Положите `.geode` в папку `geode/mods` игры (на Android: через Geode Launcher)
    и перезапустите игру.
 
@@ -29,7 +29,7 @@
 ## Важно
 
 - **Удалите старый мод** `m3reana.tg-death-notifier`, иначе каждое сообщение
-  будет приходить дважды. У нового мода другой ID (`custom.tg-death-notifier`),
+  будет приходить дважды. У нового мода другой ID (`kostyanchik.socials-sender`),
   поэтому старые настройки не переносятся, и токен нужно ввести заново.
 - Чтобы поменять ID или имя автора, отредактируйте `id` и `developer` в `mod.json`.
 - Мод для личного использования. В Geode Index (публичный каталог модов)
