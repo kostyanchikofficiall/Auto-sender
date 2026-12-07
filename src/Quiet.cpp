@@ -42,7 +42,7 @@ namespace quiet {
         return start < end ? (now >= start && now < end) : (now >= start || now < end);
     }
 
-    Action decide(int ruleQuiet, bool small) {
+    Action decide(int ruleQuiet, bool plainRun) {
         if (!active()) return Action::Send;
 
         // 0 send silently, 1 skip small runs, 2 save small runs, 3 send normally
@@ -55,7 +55,7 @@ namespace quiet {
             default: mode = static_cast<int>(cfg::setting<int64_t>("quiet-mode")); break;
         }
         if (mode == 3) return Action::Send;
-        if (!small) return Action::Silent; // events are never skipped, only made quiet
+        if (!plainRun) return Action::Silent; // events are never skipped, only made quiet
         if (mode == 1) return Action::Skip;
         if (mode == 2) return Action::Save;
         return Action::Silent;

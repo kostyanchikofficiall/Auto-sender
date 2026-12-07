@@ -248,7 +248,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         std::vector<notify::Target> targetList;
         bool newBest = cfg::setting<bool>("show-record") && fromZero && !completed
             && previousBest >= 0 && endInt > previousBest;
-        bool small = !completed && !newBest;
+        bool plainRun = !completed && !newBest;
         if (routing) {
             routes::Run run;
             run.kind = completed ? (isProg ? routes::Prog : routes::Beat)
@@ -276,7 +276,7 @@ class $modify(NotifierPlayLayer, PlayLayer) {
         {
             std::vector<notify::Target> kept;
             for (auto target : targetList) {
-                switch (quiet::decide(target.quiet, small)) {
+                switch (quiet::decide(target.quiet, plainRun)) {
                     case quiet::Action::Skip: break;
                     case quiet::Action::Save: quiet::save(target, startInt, endInt); break;
                     case quiet::Action::Silent: target.silent = true; kept.push_back(std::move(target)); break;
