@@ -36,6 +36,7 @@ namespace {
         Service service;
         std::string chat;                 // one channel
         std::string discordText;          // text-only jobs: what Discord gets
+        bool silent = false;              // no notification sound
     };
 
     std::deque<Job> s_queue;
@@ -134,6 +135,7 @@ namespace {
                     { "parse_mode", "HTML" },
                 });
                 if (topic > 0) body["message_thread_id"] = topic;
+                if (job.silent) body["disable_notification"] = true;
                 req.bodyJSON(body);
                 async::spawn(
                     req.post(fmt::format("https://api.telegram.org/bot{}/sendMessage", token)),
@@ -141,9 +143,11 @@ namespace {
                 );
             }
             else {
-                req.bodyJSON(matjson::makeObject({
+                auto body = matjson::makeObject({
                     { "content", trimText(job.discordText, DISCORD_CAPTION_LIMIT) },
-                }));
+                });
+                if (job.silent) body["flags"] = 4096; // SUPPRESS_NOTIFICATIONS
+                req.bodyJSON(body);
                 req.header("Authorization", "Bot " + token);
                 req.userAgent(DISCORD_UA);
                 async::spawn(
@@ -161,6 +165,7 @@ namespace {
             auto [chatId, topic] = splitTopic(chat);
             form.param("chat_id", chatId);
             if (topic > 0) form.param("message_thread_id", std::to_string(topic));
+            if (job.silent) form.param("disable_notification", "true");
             if (!job.caption.empty()) {
                 form.param("caption", trimText(job.caption, TELEGRAM_CAPTION_LIMIT));
             }
@@ -176,6 +181,7 @@ namespace {
             auto payload = matjson::makeObject({
                 { "content", trimText(job.caption, DISCORD_CAPTION_LIMIT) },
             });
+            if (job.silent) payload["flags"] = 4096;
             form.param("payload_json", payload.dump(matjson::NO_INDENTATION));
             form.file("files[0]", span, "screenshot.jpg", "image/jpeg");
             req.bodyMultipart(form);
@@ -205,7 +211,7 @@ namespace {
                     log::warn("Upload queue is full, screenshot dropped");
                     break;
                 }
-                s_queue.push_back({ shared, caption, target.service, target.chat, "" });
+                s_queue.push_back({ shared, caption, target.service, target.chat, "", target.silent });
             }
         }
         if (followup) pushText(targets, followup->telegramHtml, followup->discordText);
@@ -290,13 +296,20 @@ namespace {
     void pushText(std::vector<notify::Target> const& targets, std::string const& tg, std::string const& dc) {
         for (auto const& target : targets) {
             if (s_queue.size() >= MAX_QUEUE) return;
-            s_queue.push_back({ nullptr, tg, target.service, target.chat, dc });
+            s_queue.push_back({ nullptr, tg, target.service, target.chat, dc, target.silent });
         }
     }
 
     void captureAndSend(
         std::string caption, std::optional<notify::Followup> followup, std::vector<notify::Target> targets, int attempt
     ) {
+        if (!cfg::setting<bool>("screenshots-enabled")) {
+            // screenshots are switched off: text only
+            pushText(targets, notify::escapeHtml(caption), caption);
+            if (followup) pushText(targets, followup->telegramHtml, followup->discordText);
+            sendNext();
+            return;
+        }
         if (s_encoding.load() >= MAX_ENCODING) {
             // never lose the message: wait for the encoder, then give up on the picture only
             if (attempt < 30) {
@@ -558,11 +571,23 @@ namespace notify {
     }
 
     void sendText(std::string telegramHtml, std::string discordText, Function<void(bool, std::string)> callback) {
-        std::vector<Service> services;
+        // statistics may have their own channels / topics (Routes tab); empty = the main ones
+        std::vector<Target> targets;
         for (auto service : { Service::Telegram, Service::Discord }) {
-            if (cfg::serviceReady(service)) services.push_back(service);
+            if (!cfg::serviceReady(service)) continue;
+            auto own = cfg::splitChats(cfg::setting<std::string>(
+                service == Service::Telegram ? "stats-telegram" : "stats-discord"
+            ));
+            for (auto const& chat : own.empty() ? cfg::chatIDs(service) : own) targets.push_back({ service, chat });
         }
-        if (services.empty()) {
+        sendTextTo(std::move(targets), std::move(telegramHtml), std::move(discordText), std::move(callback));
+    }
+
+    void sendTextTo(
+        std::vector<Target> list, std::string telegramHtml, std::string discordText,
+        Function<void(bool, std::string)> callback
+    ) {
+        if (list.empty()) {
             callback(false, "No service is set up (Services tab)");
             return;
         }
@@ -574,14 +599,13 @@ namespace notify {
             Function<void(bool, std::string)> callback;
         };
         auto pending = std::make_shared<Pending>();
-        std::vector<std::pair<Service, std::string>> targets;
-        for (auto service : services) {
-            for (auto const& chat : cfg::chatIDs(service)) targets.emplace_back(service, chat);
-        }
+        auto& targets = list;
         pending->left = static_cast<int>(targets.size());
         pending->callback = std::move(callback);
 
-        for (auto const& [service, chat] : targets) {
+        for (auto const& target : targets) {
+            auto service = target.service;
+            auto const& chat = target.chat;
             auto token = cfg::token(service);
             auto req = web::WebRequest();
             req.timeout(asp::Duration::fromSecsF32(20.f));
@@ -601,13 +625,16 @@ namespace notify {
                     { "parse_mode", "HTML" },
                 });
                 if (topic > 0) body["message_thread_id"] = topic;
+                if (target.silent) body["disable_notification"] = true;
                 req.bodyJSON(body);
                 url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
             }
             else {
-                req.bodyJSON(matjson::makeObject({
+                auto body = matjson::makeObject({
                     { "content", trimText(discordText, DISCORD_CAPTION_LIMIT) },
-                }));
+                });
+                if (target.silent) body["flags"] = 4096;
+                req.bodyJSON(body);
                 req.header("Authorization", "Bot " + token);
                 req.userAgent(DISCORD_UA);
                 url = fmt::format("https://discord.com/api/v10/channels/{}/messages", chat);

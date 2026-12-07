@@ -35,6 +35,10 @@ protected:
     void createTopicFor(size_t index);
     void exportRules();
     void importRules();
+    void presets();
+    void testRun();
+    void copyFromLevel();
+    std::vector<routes::Rule>& rules() { return m_editGlobal ? m_globalRules : m_rules; }
     void runTopicAction(routes::Rule const& rule, int action);
     void buildProgRows();
     void rebuildProgsLater();
@@ -120,6 +124,20 @@ protected:
     std::string m_fallbackDiscord;
     int m_fallbackMin = 10;
     cocos2d::CCNode* m_routeHolder = nullptr;
+    std::vector<routes::Rule> m_globalRules;
+    bool m_useGlobal = true;
+    bool m_editGlobal = false;
+    std::string m_statsTelegram;
+    std::string m_statsDiscord;
+    cocos2d::CCNode* m_routeScroll = nullptr; // the ScrollLayer of the rules
+    float m_routeTotal = 0.f;
+    bool m_screenshots = true;
+    bool m_quietOn = false;
+    int m_quietStartH = 0;
+    int m_quietStartM = 0;
+    int m_quietEndH = 8;
+    int m_quietEndM = 0;
+    int m_quietMode = 0;
 
     std::array<cocos2d::CCNode*, 4> m_tabs{};
     std::array<CCMenuItemSpriteExtra*, 4> m_tabButtons{};

@@ -4,6 +4,7 @@
 #include "Notify.hpp"
 #include "Message.hpp"
 #include "Report.hpp"
+#include "Quiet.hpp"
 #include "Routes.hpp"
 #include "Stats.hpp"
 #include "Today.hpp"
@@ -31,6 +32,7 @@ namespace {
 
     // Auto-send of this session's runs every N minutes (only when something new happened).
     void autoSend(std::string const& key, std::string const& levelName) {
+        quiet::tick();
         using Clock = std::chrono::steady_clock;
         static Clock::time_point lastCheck = Clock::now();
         static Clock::time_point lastSend = Clock::now();
@@ -243,31 +245,48 @@ class $modify(NotifierPlayLayer, PlayLayer) {
             }
         }
 
-        std::optional<std::vector<notify::Target>> targets;
+        std::vector<notify::Target> targetList;
+        bool newBest = cfg::setting<bool>("show-record") && fromZero && !completed
+            && previousBest >= 0 && endInt > previousBest;
+        bool small = !completed && !newBest;
         if (routing) {
-            bool newBest = cfg::setting<bool>("show-record") && fromZero && !completed
-                && previousBest >= 0 && endInt > previousBest;
             routes::Run run;
             run.kind = completed ? (isProg ? routes::Prog : routes::Beat)
                 : (newBest ? routes::Record : routes::Death);
             run.fromZero = fromZero;
             run.end = endInt;
             run.length = endInt - startInt;
-            targets = routes::resolve(key, run, !baseOn);
-            if (baseOn && !baseReason) {
-                // the main chats / channels of the Services tab get it too (once)
-                for (auto service : { cfg::Service::Telegram, cfg::Service::Discord }) {
-                    if (!cfg::serviceReady(service)) continue;
-                    for (auto const& chat : cfg::chatIDs(service)) {
-                        bool have = std::any_of(targets->begin(), targets->end(), [&](notify::Target const& t) {
-                            return t.service == service && t.chat == chat;
-                        });
-                        if (!have) targets->push_back({ service, chat });
-                    }
+            targetList = routes::resolve(key, run, !baseOn);
+        }
+        if (!routing || (baseOn && !baseReason)) {
+            // the main chats / channels of the Services tab (once)
+            for (auto service : { cfg::Service::Telegram, cfg::Service::Discord }) {
+                if (!cfg::serviceReady(service)) continue;
+                for (auto const& chat : cfg::chatIDs(service)) {
+                    bool have = std::any_of(targetList.begin(), targetList.end(), [&](notify::Target const& t) {
+                        return t.service == service && t.chat == chat;
+                    });
+                    if (!have) targetList.push_back({ service, chat });
                 }
             }
-            if (targets->empty()) return skip("no routing rule matches this run");
         }
+        if (targetList.empty()) return skip(routing ? "no routing rule matches this run" : "no service is set up");
+
+        // quiet hours: skip, save for later or send without a sound
+        {
+            std::vector<notify::Target> kept;
+            for (auto target : targetList) {
+                switch (quiet::decide(target.quiet, small)) {
+                    case quiet::Action::Skip: break;
+                    case quiet::Action::Save: quiet::save(target, startInt, endInt); break;
+                    case quiet::Action::Silent: target.silent = true; kept.push_back(std::move(target)); break;
+                    case quiet::Action::Send: kept.push_back(std::move(target)); break;
+                }
+            }
+            targetList = std::move(kept);
+        }
+        if (targetList.empty()) return skip("quiet hours");
+        std::optional<std::vector<notify::Target>> targets = std::move(targetList);
 
         message::Info info;
         info.key = key;

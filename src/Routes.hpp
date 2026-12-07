@@ -22,7 +22,10 @@ namespace routes {
         int max = 100;
         bool more = false;      // also keep checking the next rules after this one matched
         bool byLength = false;  // the range is the length of the run instead of its end percent
+        int quiet = 0;          // in quiet hours: 0 as the global setting, 1 send normally, 2 skip small runs, 3 save them for later, 4 send silently
+        std::string label;      // a name for the target (only shown in the window)
         std::string target;     // Telegram: "chatId" or "chatId#topicId"; Discord: channel id
+        bool folded = false;    // window only: shown as one line (not saved)
     };
 
     struct Run {
@@ -44,6 +47,8 @@ namespace routes {
     struct Hit {
         bool telegram;
         std::string target;
+        int quiet = 0;
+        size_t rule = 0; // index of the rule in the list
     };
 
     // The channels a run goes to: the first matching rule, plus the next ones while `more` is set.
@@ -51,7 +56,7 @@ namespace routes {
         std::vector<Hit> out;
         for (auto const& rule : rules) {
             if (!matches(rule, run)) continue;
-            Hit hit{ rule.telegram, rule.target };
+            Hit hit{ rule.telegram, rule.target, rule.quiet, static_cast<size_t>(&rule - rules.data()) };
             bool dup = std::any_of(out.begin(), out.end(), [&](Hit const& h) {
                 return h.telegram == hit.telegram && h.target == hit.target;
             });
@@ -61,12 +66,20 @@ namespace routes {
         return out;
     }
 
-    // One rule per line: on|service|kind|origin|min|max|more|byLength|target
-    // (service: t / d). Older saves have no byLength field.
+    // One rule per line: on|service|kind|origin|min|max|more|byLength|quiet|label|target
+    // (service: t / d). Older saves have 7 or 8 fields before the target.
+    inline std::string cleanLabel(std::string text) {
+        for (auto& c : text) {
+            if (c == '|' || c == ';' || c == '\n' || c == '\r') c = ' ';
+        }
+        return text;
+    }
+
     inline std::string serializeRule(Rule const& r) {
         return std::to_string(r.on) + '|' + (r.telegram ? "t" : "d") + '|' + std::to_string(r.kind) + '|'
             + std::to_string(r.origin) + '|' + std::to_string(r.min) + '|' + std::to_string(r.max) + '|'
-            + std::to_string(r.more) + '|' + std::to_string(r.byLength) + '|' + r.target;
+            + std::to_string(r.more) + '|' + std::to_string(r.byLength) + '|' + std::to_string(r.quiet) + '|'
+            + cleanLabel(r.label) + '|' + r.target;
     }
 
     inline std::string serialize(std::vector<Rule> const& rules) {
@@ -101,8 +114,8 @@ namespace routes {
             if (line.empty() || line.rfind("//", 0) == 0) continue;
 
             auto bars = static_cast<int>(std::count(line.begin(), line.end(), '|'));
-            if (bars != 7 && bars != 8) continue;
-            int headerFields = bars; // 7: old format, 8: with byLength
+            if (bars != 7 && bars != 8 && bars != 10) continue;
+            int headerFields = bars; // 7 and 8: old formats, 10: with quiet and label
             std::vector<std::string> parts;
             size_t p = 0;
             for (int i = 0; i < headerFields; i++) {
@@ -125,7 +138,11 @@ namespace routes {
             r.min = std::clamp(num(parts[4], 0), 0, 100);
             r.max = std::clamp(num(parts[5], 100), 0, 100);
             r.more = num(parts[6], 0) != 0;
-            r.byLength = headerFields == 8 && num(parts[7], 0) != 0;
+            r.byLength = headerFields >= 8 && num(parts[7], 0) != 0;
+            if (headerFields == 10) {
+                r.quiet = std::clamp(num(parts[8], 0), 0, 4);
+                r.label = parts[9];
+            }
             while (!target.empty() && std::isspace(static_cast<unsigned char>(target.back()))) target.pop_back();
             r.target = target;
             out.push_back(std::move(r));
@@ -138,6 +155,14 @@ namespace routes {
     void save(std::string const& levelKey, std::vector<Rule> const& rules);
     // Routing on/off for one level (the mod setting is the default for levels without their own choice).
     bool enabled(std::string const& levelKey);
+    // Rules shared by all levels. They are checked after the rules of the level,
+    // for levels that did not switch them off.
+    std::vector<Rule> loadGlobal();
+    void saveGlobal(std::vector<Rule> const& rules);
+    bool useGlobal(std::string const& levelKey);
+    void setUseGlobal(std::string const& levelKey, bool on);
+    // Levels that have rules of their own: (level key, level name or empty)
+    std::vector<std::pair<std::string, std::string>> levelsWithRules();
     void setEnabled(std::string const& levelKey, bool on);
     // The channels one run is sent to (empty = nowhere). Needs Notify.hpp.
     // `mainFallback`: runs that match no rule go to the main chats when no "other runs" target is set.

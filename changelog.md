@@ -1,3 +1,12 @@
+# v7.0.0 beta 5
+- Routes: **Test run** (shows where a run would go), **Presets**, **Copy from level**, **Up / Dn / Copy / Fold** for each rule, a name for each rule, red warnings for rules without a target, with min above max or duplicated
+- Routes: **global rules** for all levels (checked after the rules of the level; "Use the global rules on this level too")
+- Routes: the list no longer jumps to the top when you add, move or delete a rule
+- **Quiet hours** (Settings): from / to time and what to do with small runs: send silently, skip, or save and send later as one list. Per rule override with the **Quiet** button. Wins, progs and new bests are never skipped
+- **Send screenshots** switch (Settings): off = every message is text only (on by default)
+- Statistics (auto-send, Today, "beaten in N runs") can go to their own topic / channel (Routes → Statistics)
+- GUIDE.md added (usage guide)
+
 # v7.0.0 beta 4
 - Routing is switched on / off **per level** (checkbox "Use routing on this level" in the Routes tab). The mod setting is only the default for levels without their own choice
 

@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-beta.4",
+	"version": "v7.0.0-beta.5",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -108,6 +108,50 @@
 			"name": "Bouncing cat (easter egg)",
 			"description": "A small half-transparent cat bounces around the main menu. Tap it...",
 			"default": false
+		},
+		"screenshots-enabled": {
+			"type": "bool",
+			"name": "Send screenshots",
+			"description": "Off: every message is text only",
+			"default": true
+		},
+		"quiet-enabled": {
+			"type": "bool",
+			"name": "Quiet hours",
+			"default": false
+		},
+		"quiet-start": {
+			"type": "int",
+			"name": "Quiet hours: start (minutes after midnight)",
+			"default": 0,
+			"min": 0,
+			"max": 1439
+		},
+		"quiet-end": {
+			"type": "int",
+			"name": "Quiet hours: end (minutes after midnight)",
+			"default": 480,
+			"min": 0,
+			"max": 1439
+		},
+		"quiet-mode": {
+			"type": "int",
+			"name": "Quiet hours: what to do (0 silent, 1 skip small runs, 2 save them for later)",
+			"default": 0,
+			"min": 0,
+			"max": 2
+		},
+		"stats-telegram": {
+			"type": "string",
+			"name": "Statistics: Telegram target",
+			"description": "Auto-send, Today's runs and \"Beaten in how many runs?\" go here. chatId or chatId#topicId. Empty = the main chat",
+			"default": ""
+		},
+		"stats-discord": {
+			"type": "string",
+			"name": "Statistics: Discord channel",
+			"description": "Empty = the main channel",
+			"default": ""
 		},
 		"routing-enabled": {
 			"type": "bool",

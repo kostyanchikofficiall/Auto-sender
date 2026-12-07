@@ -13,6 +13,8 @@ namespace notify {
     struct Target {
         cfg::Service service;
         std::string chat;
+        bool silent = false; // no notification sound (quiet hours)
+        int quiet = 0;       // quiet-hours choice of the rule that picked it (see routes::Rule::quiet)
     };
 
     // Captures the current scene, encodes it to JPEG on a worker thread and sends it
@@ -36,6 +38,14 @@ namespace notify {
     // (markdown, __underline__). The callback runs on the main thread once all services answered:
     // (success, first error).
     void sendText(
+        std::string telegramHtml,
+        std::string discordText,
+        geode::Function<void(bool, std::string)> callback
+    );
+
+    // Same as sendText, to the given destinations only.
+    void sendTextTo(
+        std::vector<Target> targets,
         std::string telegramHtml,
         std::string discordText,
         geode::Function<void(bool, std::string)> callback

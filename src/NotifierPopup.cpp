@@ -155,6 +155,130 @@ namespace {
         }
     };
 
+    // A scrolling list of choices; closing the window cancels.
+    class ChoicePopup : public Popup {
+    public:
+        static ChoicePopup* create(std::string title, std::vector<std::string> items, std::function<void(size_t)> onChoose) {
+            auto ret = new ChoicePopup();
+            if (ret->init(std::move(title), std::move(items), std::move(onChoose))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+    protected:
+        bool init(std::string title, std::vector<std::string> items, std::function<void(size_t)> onChoose) {
+            if (!Popup::init(340.f, 240.f, "GJ_square02.png")) return false;
+            this->setTitle(title);
+            auto size = m_mainLayer->getContentSize();
+
+            constexpr float LIST_W = 300.f;
+            constexpr float LIST_H = 170.f;
+            constexpr float ROW_H = 34.f;
+            auto scroll = ScrollLayer::create(CCSize{ LIST_W, LIST_H });
+            scroll->setPosition({ size.width / 2, size.height / 2 - 14.f }); // anchored at the center
+            m_mainLayer->addChild(scroll);
+
+            float total = std::max(LIST_H, ROW_H * static_cast<float>(items.size()));
+            scroll->m_contentLayer->setContentSize({ LIST_W, total });
+            auto menu = CCMenu::create();
+            menu->setPosition({ 0.f, 0.f });
+            menu->setContentSize({ LIST_W, total });
+            for (size_t i = 0; i < items.size(); i++) {
+                auto text = items[i].size() > 40 ? items[i].substr(0, 39) + "~" : items[i];
+                auto item = CCMenuItemExt::createSpriteExtra(
+                    ButtonSprite::create(text.c_str(), 280, true, "bigFont.fnt", "GJ_button_04.png", 26.f, .5f),
+                    [this, i, onChoose](auto) {
+                        onChoose(i);
+                        this->onClose(nullptr);
+                    }
+                );
+                item->setPosition({ LIST_W / 2, total - ROW_H * (static_cast<float>(i) + .5f) });
+                menu->addChild(item);
+            }
+            scroll->m_contentLayer->addChild(menu);
+            scroll->scrollToTop();
+            return true;
+        }
+    };
+
+    // "What happens to a run that starts at X and ends at Y?"
+    class TestRunPopup : public Popup {
+    public:
+        static TestRunPopup* create(std::function<std::string(int, int, int)> evaluate) {
+            auto ret = new TestRunPopup();
+            if (ret->init(std::move(evaluate))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+    protected:
+        int m_start = 0;
+        int m_end = 40;
+        int m_kind = 1; // routes::Death
+        CCLabelBMFont* m_result = nullptr;
+
+        bool init(std::function<std::string(int, int, int)> evaluate) {
+            if (!Popup::init(360.f, 250.f, "GJ_square02.png")) return false;
+            this->setTitle("Test run");
+            auto size = m_mainLayer->getContentSize();
+
+            auto number = [&](char const* label, float x, int value, int* target) {
+                auto text = CCLabelBMFont::create(label, "bigFont.fnt");
+                text->setScale(.4f);
+                text->setPosition({ x, size.height - 56.f });
+                m_mainLayer->addChild(text);
+                auto input = TextInput::create(54.f, "0");
+                input->setFilter("0123456789");
+                input->setMaxCharCount(3);
+                input->setString(std::to_string(value));
+                input->setCallback([target](std::string const& s) {
+                    *target = std::clamp(utils::numFromString<int>(s).unwrapOr(0), 0, 100);
+                });
+                input->setPosition({ x + 48.f, size.height - 56.f });
+                m_mainLayer->addChild(input);
+            };
+            number("From", 30.f, m_start, &m_start);
+            number("To", 150.f, m_end, &m_end);
+
+            auto menu = CCMenu::create();
+            menu->setPosition({ 0.f, 0.f });
+            m_mainLayer->addChild(menu);
+
+            static char const* const kindNames[] = { "Death", "Win", "Prog", "New best" };
+            auto kind = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create(kindNames[m_kind - 1], 80, true, "bigFont.fnt", "GJ_button_04.png", 24.f, .45f),
+                [this](CCMenuItemSpriteExtra* self) {
+                    m_kind = m_kind % 4 + 1;
+                    static_cast<ButtonSprite*>(self->getNormalImage())->setString(kindNames[m_kind - 1]);
+                }
+            );
+            kind->setPosition({ size.width - 70.f, size.height - 56.f });
+            menu->addChild(kind);
+
+            auto check = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create("Check", "goldFont.fnt", "GJ_button_01.png", .6f),
+                [this, evaluate](auto) {
+                    m_result->setString(evaluate(m_start, std::max(m_start, m_end), m_kind).c_str());
+                }
+            );
+            check->setPosition({ size.width / 2, size.height - 94.f });
+            menu->addChild(check);
+
+            m_result = CCLabelBMFont::create("Pick a start and an end, then press Check.", "chatFont.fnt");
+            m_result->setAnchorPoint({ 0.f, 1.f });
+            m_result->setScale(.62f);
+            m_result->setPosition({ 20.f, size.height - 120.f });
+            m_mainLayer->addChild(m_result);
+            return true;
+        }
+    };
+
     char const* serviceTitle(Service service) {
         return service == Service::Telegram ? "Telegram" : "Discord";
     }
@@ -216,6 +340,21 @@ bool NotifierPopup::init(PlayLayer* layer) {
     m_progs = history::list(m_key);
     m_rules = routes::load(m_key);
     m_routingOn = routes::enabled(m_key);
+    m_globalRules = routes::loadGlobal();
+    m_useGlobal = routes::useGlobal(m_key);
+    m_statsTelegram = cfg::setting<std::string>("stats-telegram");
+    m_statsDiscord = cfg::setting<std::string>("stats-discord");
+    m_screenshots = cfg::setting<bool>("screenshots-enabled");
+    m_quietOn = cfg::setting<bool>("quiet-enabled");
+    {
+        auto start = static_cast<int>(cfg::setting<int64_t>("quiet-start"));
+        auto end = static_cast<int>(cfg::setting<int64_t>("quiet-end"));
+        m_quietStartH = start / 60;
+        m_quietStartM = start % 60;
+        m_quietEndH = end / 60;
+        m_quietEndM = end % 60;
+    }
+    m_quietMode = static_cast<int>(cfg::setting<int64_t>("quiet-mode"));
     m_routingBase = cfg::setting<bool>("routing-base");
     m_fallbackTelegram = cfg::setting<std::string>("route-fallback-telegram");
     m_fallbackDiscord = cfg::setting<std::string>("route-fallback-discord");
@@ -608,6 +747,58 @@ void NotifierPopup::buildSettingsTab() {
         })
     }, W - 45.f, 0.f);
     note("Lets other mods (hitboxes on death) draw first. ~100 is a good start.");
+    toggle("Send screenshots (off = text only)", m_screenshots, [this](bool on) {
+        if (m_screenshots == on) return;
+        m_screenshots = on;
+        this->markDirty();
+    });
+
+    // ---------------- Quiet hours ----------------
+    section("Quiet hours");
+    toggle("Use quiet hours", m_quietOn, [this](bool on) {
+        if (m_quietOn == on) return;
+        m_quietOn = on;
+        this->markDirty();
+    });
+    inputRow("From (hour : minute)", {
+        numeric(m_quietStartH, 2, 44.f, [this](int v) {
+            m_quietStartH = std::clamp(v, 0, 23);
+            this->markDirty();
+        }),
+        numeric(m_quietStartM, 2, 44.f, [this](int v) {
+            m_quietStartM = std::clamp(v, 0, 59);
+            this->markDirty();
+        }),
+    }, W - 105.f, 52.f);
+    inputRow("To (hour : minute)", {
+        numeric(m_quietEndH, 2, 44.f, [this](int v) {
+            m_quietEndH = std::clamp(v, 0, 23);
+            this->markDirty();
+        }),
+        numeric(m_quietEndM, 2, 44.f, [this](int v) {
+            m_quietEndM = std::clamp(v, 0, 59);
+            this->markDirty();
+        }),
+    }, W - 105.f, 52.f);
+    {
+        auto row = newRow(30.f);
+        auto menu = rowMenu(row);
+        this->addLabel(row, "What to do", { 6.f, 15.f }, .4f);
+        static char const* const modes[] = { "Send silently", "Skip small runs", "Save, send later" };
+        auto item = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create(modes[std::clamp(m_quietMode, 0, 2)], 150, true, "bigFont.fnt", "GJ_button_04.png", 22.f, .42f),
+            [this](CCMenuItemSpriteExtra* self) {
+                m_quietMode = (m_quietMode + 1) % 3;
+                static_cast<ButtonSprite*>(self->getNormalImage())->setString(modes[m_quietMode]);
+                this->markDirty();
+            }
+        );
+        item->setPosition({ W - 90.f, 15.f });
+        menu->addChild(item);
+    }
+    note("Wins, progs and new bests are never skipped, only sent without a sound.");
+    note("Saved runs are sent as one list when quiet hours end (kept only while the game is open).");
+    note("A rule can override this with its \"Quiet\" button in the Routes tab.");
 
     // ---------------- Preview ----------------
     section("Preview");
@@ -753,11 +944,11 @@ void NotifierPopup::sendBeat() {
 }
 
 void NotifierPopup::exportRules() {
-    if (m_rules.empty()) {
+    if (rules().empty()) {
         this->setStatus("No rules to export", { 255, 200, 80 });
         return;
     }
-    auto text = routes::exportText(m_rules);
+    auto text = routes::exportText(rules());
     bool copied = utils::clipboard::write(text);
     auto path = Mod::get()->getSaveDir() / "routes-export.txt";
     bool saved = utils::file::writeString(path, text).isOk();
@@ -768,28 +959,28 @@ void NotifierPopup::exportRules() {
 }
 
 void NotifierPopup::importRules() {
-    auto rules = routes::parse(utils::clipboard::read());
-    if (rules.empty()) {
+    auto parsed = routes::parse(utils::clipboard::read());
+    if (parsed.empty()) {
         auto file = utils::file::readString(Mod::get()->getSaveDir() / "routes-import.txt");
-        if (file.isOk()) rules = routes::parse(file.unwrap());
+        if (file.isOk()) parsed = routes::parse(file.unwrap());
     }
-    if (rules.empty()) {
+    if (parsed.empty()) {
         this->setStatus("No rules in the clipboard (or routes-import.txt)", { 255, 110, 110 });
         return;
     }
-    auto apply = [self = Ref(this), rules]() {
-        self->m_rules = rules;
+    auto apply = [self = Ref(this), parsed]() {
+        self->rules() = parsed;
         self->markDirty();
         self->rebuildRoutesLater();
-        self->setStatus(fmt::format("Imported {} rules (press Save)", rules.size()), { 120, 255, 120 });
+        self->setStatus(fmt::format("Imported {} rules (press Save)", parsed.size()), { 120, 255, 120 });
     };
-    if (m_rules.empty()) {
+    if (rules().empty()) {
         apply();
         return;
     }
     createQuickPopup(
         "Import rules",
-        fmt::format("Replace the {} rules of this level with the {} imported ones?", m_rules.size(), rules.size()),
+        fmt::format("Replace the {} rules of this level with the {} imported ones?", rules().size(), parsed.size()),
         "Cancel", "Replace",
         [apply](FLAlertLayer*, bool yes) {
             if (yes) apply();
@@ -798,8 +989,8 @@ void NotifierPopup::importRules() {
 }
 
 void NotifierPopup::removeRule(size_t index) {
-    if (index >= m_rules.size()) return;
-    auto rule = m_rules[index];
+    if (index >= rules().size()) return;
+    auto rule = rules()[index];
 
     // only a topic / channel that nothing else uses may be closed or deleted
     bool manageable = false;
@@ -814,14 +1005,14 @@ void NotifierPopup::removeRule(size_t index) {
             if (sameTarget(chat)) manageable = false; // the main chat of the Services tab
         }
         if (sameTarget(rule.telegram ? m_fallbackTelegram : m_fallbackDiscord)) manageable = false;
-        for (size_t i = 0; i < m_rules.size(); i++) {
-            if (i != index && m_rules[i].telegram == rule.telegram && m_rules[i].target == rule.target) manageable = false;
+        for (size_t i = 0; i < rules().size(); i++) {
+            if (i != index && rules()[i].telegram == rule.telegram && rules()[i].target == rule.target) manageable = false;
         }
     }
 
     auto remove = [this, index]() {
-        if (index >= m_rules.size()) return;
-        m_rules.erase(m_rules.begin() + static_cast<std::ptrdiff_t>(index));
+        if (index >= rules().size()) return;
+        rules().erase(rules().begin() + static_cast<std::ptrdiff_t>(index));
         this->markDirty();
         this->rebuildRoutesLater();
     };
@@ -836,8 +1027,8 @@ void NotifierPopup::removeRule(size_t index) {
 }
 
 void NotifierPopup::createTopicFor(size_t index) {
-    if (index >= m_rules.size()) return;
-    auto rule = m_rules[index];
+    if (index >= rules().size()) return;
+    auto rule = rules()[index];
     auto service = rule.telegram ? Service::Telegram : Service::Discord;
 
     // the chat to create it in: the one already written in the target, else the main chat
@@ -875,13 +1066,14 @@ void NotifierPopup::createTopicFor(size_t index) {
     else name = range;
     if (auto popup = NamePopup::create(name, [this, index, service, reference](std::string text) {
         this->setStatus("Creating...", { 255, 255, 255 });
-        notify::createTopic(service, reference, text, [self = Ref(this), index](bool ok, std::string result) {
+        notify::createTopic(service, reference, text, [self = Ref(this), index, name = text](bool ok, std::string result) {
             if (!ok) {
                 self->setStatus(result, { 255, 110, 110 });
                 return;
             }
-            if (index < self->m_rules.size()) {
-                self->m_rules[index].target = result;
+            if (index < self->rules().size()) {
+                self->rules()[index].target = result;
+                if (self->rules()[index].label.empty()) self->rules()[index].label = routes::cleanLabel(name);
                 self->markDirty();
                 self->rebuildRoutesLater();
             }
@@ -932,16 +1124,159 @@ void NotifierPopup::buildRoutesTab() {
     this->buildRouteRows();
 }
 
-void NotifierPopup::buildRouteRows() {
-    m_routeHolder->removeAllChildren();
+void NotifierPopup::presets() {
+    std::vector<std::string> names = {
+        "Thresholds from 0% (10, 22, 39, 49, 61)",
+        "Not from 0%, by length (20, 33, 50)",
+        "Important to a channel, small to a topic",
+        "New bests",
+        "Wins and progs",
+    };
+    if (auto popup = ChoicePopup::create("Add rules from a preset", names, [this](size_t choice) {
+        auto make = [](int kind, int origin, int min, int max, bool more, bool byLength, std::string label) {
+            routes::Rule rule;
+            rule.kind = kind;
+            rule.origin = origin;
+            rule.min = min;
+            rule.max = max;
+            rule.more = more;
+            rule.byLength = byLength;
+            rule.label = std::move(label);
+            return rule;
+        };
+        std::vector<routes::Rule> add;
+        if (choice == 0) {
+            for (int t : { 10, 22, 39, 49, 61 }) {
+                add.push_back(make(routes::AnyKind, routes::FromZero, t, 100, true, false, fmt::format("{}%+ с нуля", t)));
+            }
+        }
+        else if (choice == 1) {
+            for (int t : { 20, 33, 50 }) {
+                add.push_back(make(routes::AnyKind, routes::NotFromZero, t, 100, true, true, fmt::format("Ран {}%+", t)));
+            }
+        }
+        else if (choice == 2) {
+            add.push_back(make(routes::AnyKind, routes::FromZero, 49, 100, false, false, "Important (channel)"));
+            add.push_back(make(routes::AnyKind, routes::FromZero, 10, 48, false, false, "Small (topic)"));
+        }
+        else if (choice == 3) {
+            add.push_back(make(routes::Record, routes::FromZero, 0, 100, true, false, "Новые бесты"));
+        }
+        else {
+            add.push_back(make(routes::Beat, routes::AnyOrigin, 0, 100, true, false, "Прохождения"));
+            add.push_back(make(routes::Prog, routes::AnyOrigin, 0, 100, true, false, "Проги"));
+        }
+        for (auto& rule : add) this->rules().push_back(std::move(rule));
+        this->markDirty();
+        this->setStatus("Rules added: fill in their targets (or press New)", { 120, 255, 120 });
+        this->rebuildRoutesLater();
+    })) popup->show();
+}
 
+void NotifierPopup::testRun() {
+    // the rules of this level followed by the global ones, as the game uses them
+    auto levelRules = m_rules;
+    auto all = levelRules;
+    if (m_useGlobal) {
+        for (auto const& rule : m_globalRules) all.push_back(rule);
+    }
+    auto levelCount = levelRules.size();
+    bool routingOn = m_routingOn;
+    int fallbackMin = m_fallbackMin;
+    auto fallbackTelegram = m_fallbackTelegram;
+    auto fallbackDiscord = m_fallbackDiscord;
+
+    auto evaluate = [=](int start, int end, int kind) {
+        routes::Run run;
+        run.kind = kind;
+        run.fromZero = start == 0;
+        run.end = end;
+        run.length = end - start;
+        std::string out;
+        if (!routingOn) out += "Routing is off on this level: the Settings rules decide.\n";
+        auto hits = routes::match(all, run);
+        static char const* const quietNames[] = { "", " [quiet: send]", " [quiet: skip]", " [quiet: save]", " [quiet: silent]" };
+        for (auto const& hit : hits) {
+            auto const& rule = all[hit.rule];
+            out += fmt::format(
+                "#{}{} -> {} {}{}\n", hit.rule + 1, hit.rule < levelCount ? "" : " (global)",
+                hit.telegram ? "Telegram" : "Discord",
+                rule.label.empty() ? rule.target : rule.label + " (" + rule.target + ")",
+                quietNames[std::clamp(rule.quiet, 0, 4)]
+            );
+        }
+        if (hits.empty()) {
+            if (run.length < fallbackMin) {
+                out += fmt::format("No rule matches and the run is shorter than {}%: not sent.", fallbackMin);
+            }
+            else if (fallbackTelegram.empty() && fallbackDiscord.empty()) {
+                out += "No rule matches: it goes to the main chat / channel.";
+            }
+            else {
+                out += "No rule matches: it goes to the \"other runs\" target.";
+            }
+        }
+        return out;
+    };
+    if (auto popup = TestRunPopup::create(evaluate)) popup->show();
+}
+
+void NotifierPopup::copyFromLevel() {
+    std::vector<std::pair<std::string, std::string>> levels;
+    for (auto& level : routes::levelsWithRules()) {
+        if (level.first != m_key) levels.push_back(level);
+    }
+    if (levels.empty()) {
+        this->setStatus("No other level has rules yet (open Save on it first)", { 255, 200, 80 });
+        return;
+    }
+    std::vector<std::string> names;
+    for (auto const& [key, name] : levels) names.push_back(name.empty() ? "Level " + key : name + " (" + key + ")");
+    if (auto popup = ChoicePopup::create("Copy rules from", names, [this, levels](size_t choice) {
+        if (choice >= levels.size()) return;
+        auto copied = routes::load(levels[choice].first);
+        auto apply = [self = Ref(this), copied]() {
+            self->m_rules = copied;
+            self->m_editGlobal = false;
+            self->markDirty();
+            self->setStatus(fmt::format("Copied {} rules (press Save)", copied.size()), { 120, 255, 120 });
+            self->rebuildRoutesLater();
+        };
+        if (m_rules.empty()) {
+            apply();
+            return;
+        }
+        createQuickPopup(
+            "Copy rules",
+            fmt::format("Replace the {} rules of this level with the {} copied ones?", m_rules.size(), copied.size()),
+            "Cancel", "Replace",
+            [apply](FLAlertLayer*, bool yes) {
+                if (yes) apply();
+            }
+        );
+    })) popup->show();
+}
+
+void NotifierPopup::buildRouteRows() {
     constexpr float SCROLL_W = WIDTH - 52.f;
     constexpr float SCROLL_H = HEIGHT - 128.f;
     constexpr float W = SCROLL_W - 16.f;
 
+    // remember how far the list was scrolled, so adding or moving a rule does not jump to the top
+    float scrolled = 0.f;
+    if (m_routeScroll) {
+        auto old = static_cast<ScrollLayer*>(m_routeScroll);
+        scrolled = std::max(0.f, old->m_contentLayer->getPositionY() - (SCROLL_H - m_routeTotal));
+    }
+    m_routeScroll = nullptr;
+    m_routeHolder->removeAllChildren();
+
     auto scroll = ScrollLayer::create(CCSize{ SCROLL_W, SCROLL_H });
     scroll->setPosition({ 26.f + SCROLL_W / 2.f, 60.f + SCROLL_H / 2.f }); // anchored at the center
     m_routeHolder->addChild(scroll);
+    m_routeScroll = scroll;
+
+    auto& list = this->rules();
 
     std::vector<CCNode*> rows;
     auto newRow = [&](float height) {
@@ -978,64 +1313,93 @@ void NotifierPopup::buildRouteRows() {
         button->setPosition({ x, y });
         menu->addChild(button);
     };
+    auto toggleRow = [&](std::string const& label, bool value, std::function<void(bool)> set) {
+        auto row = newRow(23.f);
+        auto menu = rowMenu(row);
+        toggler(menu, 14.f, 11.5f, .55f, value, std::move(set));
+        this->addLabel(row, label, { 32.f, 11.5f }, .38f);
+    };
     auto field = [&](std::string const& value, float width, char const* placeholder, size_t maxChars,
                      std::string const& filter, std::function<void(std::string const&)> set) {
         auto input = TextInput::create(width, placeholder);
         input->setMaxCharCount(maxChars);
-        input->setFilter(filter);
+        if (!filter.empty()) input->setFilter(filter);
         input->setScale(.8f);
         input->setString(value);
         input->setCallback([set](std::string const& text) { set(text); });
         return input;
     };
     auto smallButton = [&](CCMenu* menu, std::string const& text, int width, float x, float y,
-                           std::function<void(ButtonSprite*)> action) {
+                           std::function<void(ButtonSprite*)> action, char const* bg = "GJ_button_04.png") {
         auto item = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create(text.c_str(), width, true, "bigFont.fnt", "GJ_button_04.png", 22.f, .42f),
+            ButtonSprite::create(text.c_str(), width, true, "bigFont.fnt", bg, 22.f, .42f),
             [action](CCMenuItemSpriteExtra* self) { action(static_cast<ButtonSprite*>(self->getNormalImage())); }
         );
         item->setPosition({ x, y });
         menu->addChild(item);
         return item;
     };
+    auto buttonRow = [&](std::vector<std::pair<std::string, std::function<void()>>> buttons) {
+        auto row = newRow(32.f);
+        auto menu = rowMenu(row);
+        float step = W / static_cast<float>(buttons.size());
+        float x = step / 2;
+        for (auto& [text, action] : buttons) {
+            auto item = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create(text.c_str(), "goldFont.fnt", "GJ_button_01.png", .5f),
+                [action = action](auto) { action(); }
+            );
+            item->setPosition({ x, 16.f });
+            menu->addChild(item);
+            x += step;
+        }
+    };
 
     // ---------------- header ----------------
     section("BETA", { 255, 200, 80 });
     note("Routing is still being tested and may change. Keep it off if unsure.");
-    {
-        auto row = newRow(23.f);
-        auto menu = rowMenu(row);
-        toggler(menu, 14.f, 11.5f, .55f, m_routingOn, [this](bool on) {
-            if (m_routingOn == on) return;
-            m_routingOn = on;
-            this->markDirty();
-            if (on) {
-                FLAlertLayer::create(
-                    "Experimental",
-                    "Routing is a <cy>beta feature</c>.\n"
-                    "While it is on, the run filters of the Settings tab are ignored and only the rules of "
-                    "this tab decide where runs go. Switch on \"Also send by the Settings rules\" to keep "
-                    "the main chats working as before as well.",
-                    "OK"
-                )->show();
-            }
-        });
-        this->addLabel(row, "Use routing on this level", { 32.f, 11.5f }, .38f);
-    }
-    {
-        auto row = newRow(23.f);
-        auto menu = rowMenu(row);
-        toggler(menu, 14.f, 11.5f, .55f, m_routingBase, [this](bool on) {
-            if (m_routingBase == on) return;
-            m_routingBase = on;
-            this->markDirty();
-        });
-        this->addLabel(row, "Also send by the Settings rules (main chats)", { 32.f, 11.5f }, .38f);
-    }
-    note("Runs that pass the Settings-tab filters also go to the main chat / channel (never twice).");
+    toggleRow("Use routing on this level", m_routingOn, [this](bool on) {
+        if (m_routingOn == on) return;
+        m_routingOn = on;
+        this->markDirty();
+        if (on) {
+            FLAlertLayer::create(
+                "Beta",
+                "Routing is a <cy>beta feature</c>.\n"
+                "While it is on, the run filters of the Settings tab are ignored and only the rules of "
+                "this tab decide where runs go. Switch on \"Also send by the Settings rules\" to keep "
+                "the main chats working as before as well.",
+                "OK"
+            )->show();
+        }
+    });
+    toggleRow("Also send by the Settings rules (main chats)", m_routingBase, [this](bool on) {
+        if (m_routingBase == on) return;
+        m_routingBase = on;
+        this->markDirty();
+    });
     note("Telegram: @channel, chatId or chatId#topicId (forum topic). Discord: a channel id.");
 
-    // ---------------- fallback ----------------
+    // ---------------- which list ----------------
+    section("Rules", { 255, 200, 80 });
+    {
+        auto row = newRow(30.f);
+        auto menu = rowMenu(row);
+        this->addLabel(row, "Editing", { 6.f, 15.f }, .4f);
+        smallButton(menu, m_editGlobal ? "All levels (global)" : "This level", 150, 160.f, 15.f, [this](ButtonSprite*) {
+            m_editGlobal = !m_editGlobal;
+            m_routeScroll = nullptr; // start from the top
+            this->rebuildRoutesLater();
+        });
+    }
+    toggleRow("Use the global rules on this level too", m_useGlobal, [this](bool on) {
+        if (m_useGlobal == on) return;
+        m_useGlobal = on;
+        this->markDirty();
+    });
+    note("Rules of the level are checked first, then the global ones.");
+
+    // ---------------- fallback + statistics ----------------
     section("Runs that match no rule", { 255, 200, 80 });
     {
         auto row = newRow(27.f);
@@ -1068,72 +1432,168 @@ void NotifierPopup::buildRouteRows() {
         input->setPosition({ W - 60.f, 13.5f });
         row->addChild(input);
     }
-
-    // ---------------- rules ----------------
-    section("Rules of this level", { 255, 200, 80 });
-    note("end = the percent the run ended at, len = how many percent the run covered.");
-    note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
-    note("New: the bot creates a topic / channel and fills in the target. X removes the rule.");
-    note("The box on the left switches a rule off for a while (its #N turns gray).");
+    section("Statistics (auto-send, Today, beaten in N runs)", { 255, 200, 80 });
     {
-        auto row = newRow(34.f);
-        auto menu = rowMenu(row);
-        auto add = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Add rule", "goldFont.fnt", "GJ_button_01.png", .6f),
-            [this](auto) {
-                routes::Rule rule;
-                if (!m_rules.empty()) {
-                    rule = m_rules.back();
-                    rule.target.clear();
-                }
-                m_rules.push_back(rule);
-                this->markDirty();
-                this->rebuildRoutesLater();
-            }
-        );
-        add->setPosition({ W / 2 - 80.f, 17.f });
-        menu->addChild(add);
-        auto exp = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Export", "goldFont.fnt", "GJ_button_02.png", .5f),
-            [this](auto) { this->exportRules(); }
-        );
-        exp->setPosition({ W / 2 + 25.f, 17.f });
-        menu->addChild(exp);
-        auto imp = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Import", "goldFont.fnt", "GJ_button_02.png", .5f),
-            [this](auto) { this->importRules(); }
-        );
-        imp->setPosition({ W / 2 + 100.f, 17.f });
-        menu->addChild(imp);
+        auto row = newRow(27.f);
+        this->addLabel(row, "Telegram target", { 6.f, 13.5f }, .4f);
+        auto input = field(m_statsTelegram, 190.f, "empty = main chat", 40, TELEGRAM_CHAT_FILTER, [this](std::string const& t) {
+            m_statsTelegram = t;
+            this->markDirty();
+        });
+        input->setPosition({ 270.f, 13.5f });
+        row->addChild(input);
     }
-    note("Export copies the rules of this level to the clipboard (and saves routes-export.txt).");
-    note("Import takes them from the clipboard (or routes-import.txt) and replaces the rules.");
+    {
+        auto row = newRow(27.f);
+        this->addLabel(row, "Discord channel", { 6.f, 13.5f }, .4f);
+        auto input = field(m_statsDiscord, 190.f, "empty = main channel", 40, "0123456789", [this](std::string const& t) {
+            m_statsDiscord = t;
+            this->markDirty();
+        });
+        input->setPosition({ 270.f, 13.5f });
+        row->addChild(input);
+    }
+
+    // ---------------- buttons ----------------
+    section(m_editGlobal ? "Global rules" : "Rules of this level", { 255, 200, 80 });
+    note("The first matching rule wins. \"+next\" keeps checking the rules below it too.");
+    note("end = the percent the run ended at, len = how many percent the run covered.");
+    note("The box on the left switches a rule off for a while (its #N turns gray).");
+    buttonRow({
+        { "Add rule", [this]() {
+            routes::Rule rule;
+            auto& list = this->rules();
+            if (!list.empty()) {
+                rule = list.back();
+                rule.target.clear();
+                rule.label.clear();
+                rule.folded = false;
+            }
+            list.push_back(rule);
+            this->markDirty();
+            this->rebuildRoutesLater();
+        } },
+        { "Presets", [this]() { this->presets(); } },
+        { "Test run", [this]() { this->testRun(); } },
+    });
+    buttonRow({
+        { "Export", [this]() { this->exportRules(); } },
+        { "Import", [this]() { this->importRules(); } },
+        { "Copy from level", [this]() { this->copyFromLevel(); } },
+    });
+    note("Export copies the rules to the clipboard (and saves routes-export.txt). Import takes them from there.");
 
     static char const* const kindNames[] = { "Any run", "Death", "Win", "Prog", "New best" };
     static char const* const originNames[] = { "Any start", "From 0%", "Not from 0%" };
+    static char const* const quietNames[] = { "Quiet: global", "Quiet: send", "Quiet: skip", "Quiet: save", "Quiet: silent" };
 
-    for (size_t i = 0; i < m_rules.size(); i++) {
-        // line A: on / service / target / delete
-        {
+    // what is wrong with a rule (empty = nothing)
+    auto problem = [&](size_t i) -> std::string {
+        auto const& rule = list[i];
+        if (rule.target.empty()) return "No target: this rule does nothing";
+        if (rule.min > rule.max) return "Min is above max: this rule never matches";
+        for (size_t j = 0; j < i; j++) {
+            auto const& other = list[j];
+            if (other.telegram == rule.telegram && other.target == rule.target && other.kind == rule.kind
+                && other.origin == rule.origin && other.min == rule.min && other.max == rule.max
+                && other.byLength == rule.byLength) {
+                return fmt::format("Same as rule #{}", j + 1);
+            }
+        }
+        return "";
+    };
+    auto numberColor = [&](size_t i) {
+        if (!list[i].on) return ccColor3B{ 120, 120, 120 };
+        if (!problem(i).empty()) return ccColor3B{ 255, 110, 110 };
+        return ccColor3B{ 255, 200, 80 };
+    };
+
+    // ---------------- rules ----------------
+    for (size_t i = 0; i < list.size(); i++) {
+        auto isFolded = list[i].folded;
+        auto number = static_cast<CCLabelBMFont*>(nullptr);
+
+        auto moveRule = [this, i](int delta) {
+            auto& list = this->rules();
+            auto j = static_cast<int>(i) + delta;
+            if (j < 0 || j >= static_cast<int>(list.size())) return;
+            std::swap(list[i], list[static_cast<size_t>(j)]);
+            this->markDirty();
+            this->rebuildRoutesLater();
+        };
+        auto duplicate = [this, i]() {
+            auto& list = this->rules();
+            if (i >= list.size()) return;
+            auto copy = list[i];
+            list.insert(list.begin() + static_cast<std::ptrdiff_t>(i) + 1, copy);
+            this->markDirty();
+            this->rebuildRoutesLater();
+        };
+        auto toggleFold = [this, i]() {
+            auto& list = this->rules();
+            if (i >= list.size()) return;
+            list[i].folded = !list[i].folded;
+            this->rebuildRoutesLater();
+        };
+
+        if (isFolded) {
             auto row = newRow(27.f);
             auto menu = rowMenu(row);
-            auto number = this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f);
-            number->setColor(m_rules[i].on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
-            toggler(menu, 14.f, 13.5f, .5f, m_rules[i].on, [this, i, number](bool on) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].on = on;
+            number = this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f);
+            number->setColor(numberColor(i));
+            toggler(menu, 14.f, 13.5f, .5f, list[i].on, [this, i, number](bool on) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].on = on;
                 number->setColor(on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
                 this->markDirty();
             });
-            smallButton(menu, m_rules[i].telegram ? "Telegram" : "Discord", 70, 90.f, 13.5f, [this, i](ButtonSprite* sprite) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].telegram = !m_rules[i].telegram;
-                sprite->setString(m_rules[i].telegram ? "Telegram" : "Discord");
+            auto const& rule = list[i];
+            auto summary = fmt::format(
+                "{} {} {} {}-{}{} {}", rule.telegram ? "TG" : "DC", kindNames[rule.kind], originNames[rule.origin],
+                rule.min, rule.max, rule.byLength ? " len" : "", rule.label.empty() ? rule.target : rule.label
+            );
+            if (summary.size() > 46) summary = summary.substr(0, 45) + "~";
+            this->addLabel(row, summary, { 52.f, 13.5f }, .3f, { 0.f, .5f }, "chatFont.fnt");
+            smallButton(menu, "Open", 34, 262.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
+            smallButton(menu, "Up", 24, 293.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
+            smallButton(menu, "Dn", 24, 320.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
+            smallButton(menu, "Copy", 36, 350.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
+            auto del = CCMenuItemExt::createSpriteExtra(
+                ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", .4f),
+                [this, i](auto) { this->removeRule(i); }
+            );
+            del->setPosition({ W - 14.f, 13.5f });
+            menu->addChild(del);
+            auto line = CCLayerColor::create({ 255, 255, 255, 30 }, W, 1.f);
+            row->addChild(line);
+            continue;
+        }
+
+        // line A: on / service / target / New / delete
+        {
+            auto row = newRow(27.f);
+            auto menu = rowMenu(row);
+            number = this->addLabel(row, fmt::format("#{}", i + 1), { 30.f, 13.5f }, .4f);
+            number->setColor(numberColor(i));
+            toggler(menu, 14.f, 13.5f, .5f, list[i].on, [this, i, number](bool on) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].on = on;
+                number->setColor(on ? ccColor3B{ 255, 200, 80 } : ccColor3B{ 120, 120, 120 });
                 this->markDirty();
             });
-            auto input = field(m_rules[i].target, 170.f, "chatId#topicId / @channel", 40, TELEGRAM_CHAT_FILTER, [this, i](std::string const& t) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].target = t;
+            smallButton(menu, list[i].telegram ? "Telegram" : "Discord", 70, 90.f, 13.5f, [this, i](ButtonSprite* sprite) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].telegram = !list[i].telegram;
+                sprite->setString(list[i].telegram ? "Telegram" : "Discord");
+                this->markDirty();
+            });
+            auto input = field(list[i].target, 170.f, "chatId#topicId / @channel", 40, TELEGRAM_CHAT_FILTER, [this, i](std::string const& t) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].target = t;
                 this->markDirty();
             });
             input->setPosition({ 222.f, 13.5f });
@@ -1155,56 +1615,95 @@ void NotifierPopup::buildRouteRows() {
         {
             auto row = newRow(30.f);
             auto menu = rowMenu(row);
-            smallButton(menu, kindNames[m_rules[i].kind], 62, 40.f, 15.f, [this, i](ButtonSprite* sprite) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].kind = (m_rules[i].kind + 1) % 5;
-                sprite->setString(kindNames[m_rules[i].kind]);
+            smallButton(menu, kindNames[list[i].kind], 62, 40.f, 15.f, [this, i](ButtonSprite* sprite) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].kind = (list[i].kind + 1) % 5;
+                sprite->setString(kindNames[list[i].kind]);
                 this->markDirty();
             });
-            smallButton(menu, originNames[m_rules[i].origin], 74, 122.f, 15.f, [this, i](ButtonSprite* sprite) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].origin = (m_rules[i].origin + 1) % 3;
-                sprite->setString(originNames[m_rules[i].origin]);
+            smallButton(menu, originNames[list[i].origin], 74, 122.f, 15.f, [this, i](ButtonSprite* sprite) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].origin = (list[i].origin + 1) % 3;
+                sprite->setString(originNames[list[i].origin]);
                 this->markDirty();
             });
-            smallButton(menu, m_rules[i].byLength ? "len" : "end", 30, 184.f, 15.f, [this, i](ButtonSprite* sprite) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].byLength = !m_rules[i].byLength;
-                sprite->setString(m_rules[i].byLength ? "len" : "end");
+            smallButton(menu, list[i].byLength ? "len" : "end", 30, 184.f, 15.f, [this, i](ButtonSprite* sprite) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].byLength = !list[i].byLength;
+                sprite->setString(list[i].byLength ? "len" : "end");
                 this->markDirty();
             });
-            auto minInput = numberInput(m_rules[i].min, 3, 44.f, [this, i](int v) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].min = std::clamp(v, 0, 100);
+            auto minInput = numberInput(list[i].min, 3, 44.f, [this, i](int v) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].min = std::clamp(v, 0, 100);
                 this->markDirty();
             });
             minInput->setPosition({ 214.f, 15.f });
             row->addChild(minInput);
             this->addLabel(row, "-", { 240.f, 15.f }, .5f, { .5f, .5f });
-            auto maxInput = numberInput(m_rules[i].max, 3, 44.f, [this, i](int v) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].max = std::clamp(v, 0, 100);
+            auto maxInput = numberInput(list[i].max, 3, 44.f, [this, i](int v) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].max = std::clamp(v, 0, 100);
                 this->markDirty();
             });
             maxInput->setPosition({ 266.f, 15.f });
             row->addChild(maxInput);
             this->addLabel(row, "%", { 286.f, 15.f }, .35f);
-            toggler(menu, 318.f, 15.f, .45f, m_rules[i].more, [this, i](bool on) {
-                if (i >= m_rules.size()) return;
-                m_rules[i].more = on;
+            toggler(menu, 318.f, 15.f, .45f, list[i].more, [this, i](bool on) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].more = on;
                 this->markDirty();
             });
             this->addLabel(row, "+next", { 332.f, 15.f }, .35f);
+        }
+        // line C: name / quiet hours / move, copy, fold
+        {
+            auto row = newRow(27.f);
+            auto menu = rowMenu(row);
+            auto input = field(list[i].label, 120.f, "name (optional)", 30, "", [this, i](std::string const& t) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].label = routes::cleanLabel(t);
+                this->markDirty();
+            });
+            input->setPosition({ 70.f, 13.5f });
+            row->addChild(input);
+            smallButton(menu, quietNames[list[i].quiet], 96, 188.f, 13.5f, [this, i](ButtonSprite* sprite) {
+                auto& list = this->rules();
+                if (i >= list.size()) return;
+                list[i].quiet = (list[i].quiet + 1) % 5;
+                sprite->setString(quietNames[list[i].quiet]);
+                this->markDirty();
+            });
+            smallButton(menu, "Up", 24, 262.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(-1); });
+            smallButton(menu, "Dn", 24, 289.f, 13.5f, [moveRule](ButtonSprite*) { moveRule(1); });
+            smallButton(menu, "Copy", 36, 319.f, 13.5f, [duplicate](ButtonSprite*) { duplicate(); });
+            smallButton(menu, "Fold", 34, 358.f, 13.5f, [toggleFold](ButtonSprite*) { toggleFold(); });
+        }
+        // warning
+        if (auto text = problem(i); !text.empty()) {
+            auto row = newRow(15.f);
+            this->addLabel(row, text, { 6.f, 7.f }, .45f, { 0.f, .5f }, "chatFont.fnt")->setColor({ 255, 110, 110 });
+        }
+        {
+            auto row = newRow(4.f);
             auto line = CCLayerColor::create({ 255, 255, 255, 30 }, W, 1.f);
-            line->setPosition({ 0.f, 0.f });
+            line->setPosition({ 0.f, 2.f });
             row->addChild(line);
         }
     }
-    if (m_rules.empty()) note("No rules yet: press \"Add rule\".");
+    if (list.empty()) note("No rules yet: press \"Add rule\" or \"Presets\".");
 
     float total = 8.f;
     for (auto row : rows) total += row->getContentSize().height;
     total = std::max(total, SCROLL_H);
+    m_routeTotal = total;
     scroll->m_contentLayer->setContentSize({ SCROLL_W, total });
     float y = total - 4.f;
     for (auto row : rows) {
@@ -1212,8 +1711,9 @@ void NotifierPopup::buildRouteRows() {
         row->setPosition({ 4.f, y });
         scroll->m_contentLayer->addChild(row);
     }
-    scroll->scrollToTop();
-    scroll->m_contentLayer->setPosition(scroll->m_contentLayer->getPosition());
+    // keep the old scroll position (clamped to the new length)
+    float top = SCROLL_H - total; // content position when scrolled to the top
+    scroll->m_contentLayer->setPosition({ 0.f, std::clamp(top + scrolled, top, 0.f) });
 
     auto bar = Scrollbar::create(scroll);
     bar->ignoreAnchorPointForPosition(false);
@@ -1525,6 +2025,13 @@ bool NotifierPopup::save() {
         rule.max = std::clamp(rule.max, rule.min, 100);
     }
     routes::save(m_key, m_rules);
+    for (auto& rule : m_globalRules) {
+        rule.min = std::clamp(rule.min, 0, 100);
+        rule.max = std::clamp(rule.max, rule.min, 100);
+    }
+    routes::saveGlobal(m_globalRules);
+    routes::setUseGlobal(m_key, m_useGlobal);
+    Mod::get()->setSavedValue<std::string>("lvl-" + m_key + "-name", m_levelName);
     cfg::save(m_key, m_config);
     for (auto service : { Service::Telegram, Service::Discord }) {
         auto i = index(service);
@@ -1541,6 +2048,13 @@ bool NotifierPopup::save() {
     mod->setSettingValue<std::string>("route-fallback-telegram", m_fallbackTelegram);
     mod->setSettingValue<std::string>("route-fallback-discord", m_fallbackDiscord);
     mod->setSettingValue<int64_t>("route-fallback-min", m_fallbackMin);
+    mod->setSettingValue<std::string>("stats-telegram", m_statsTelegram);
+    mod->setSettingValue<std::string>("stats-discord", m_statsDiscord);
+    mod->setSettingValue<bool>("screenshots-enabled", m_screenshots);
+    mod->setSettingValue<bool>("quiet-enabled", m_quietOn);
+    mod->setSettingValue<int64_t>("quiet-start", std::clamp(m_quietStartH, 0, 23) * 60 + std::clamp(m_quietStartM, 0, 59));
+    mod->setSettingValue<int64_t>("quiet-end", std::clamp(m_quietEndH, 0, 23) * 60 + std::clamp(m_quietEndM, 0, 59));
+    mod->setSettingValue<int64_t>("quiet-mode", std::clamp(m_quietMode, 0, 2));
     m_progMin = std::clamp(m_progMin, 2, 20);
     m_progMax = std::clamp(m_progMax, m_progMin, 20);
     m_todayMin = std::clamp(m_todayMin, 0, 100);
