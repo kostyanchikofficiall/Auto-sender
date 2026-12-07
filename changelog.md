@@ -1,3 +1,14 @@
+# v7.0.0
+- **Backups of all data.** One backup file holds everything the mod stores: the data of every level (settings, start positions, progs, attempts / playtime, routes, hashtag, name), the tokens and all the mod settings
+  - made **automatically** after an update of the mod and once a day (the newest 15 are kept, see the settings)
+  - pause menu -> Telegram button -> **Backups** (bottom of the window): New backup, Restore, Del, Open folder
+  - a restore first saves the current data as a "before restore" backup, so it can be undone
+  - files are in the save folder of the mod, `backups/`: copy them to move your data to a copy of the mod with another ID
+  - **Import** in the same window finds other copies of the mod on this PC (another ID) and copies their data
+  - settings: "Automatic backups to keep", "Put tokens into backups"
+- Added tags and a full description (about.md)
+- Release version (the beta is over)
+
 # v7.0.0 beta 5
 - Fix: buttons of a rule no longer overlap (smaller, re-spaced); switching between "This level" and "All levels" keeps the scroll position
 - Routes: **Test run** (shows where a run would go), **Presets**, **Copy from level**, **Up / Dn / Copy / Fold** for each rule, a name for each rule, red warnings for rules without a target, with min above max or duplicated

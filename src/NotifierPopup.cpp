@@ -1,4 +1,5 @@
 #include "NotifierPopup.hpp"
+#include "BackupPopup.hpp"
 #include "History.hpp"
 #include "Message.hpp"
 #include "Notify.hpp"
@@ -383,6 +384,16 @@ bool NotifierPopup::init(PlayLayer* layer) {
     );
     saveBtn->setPosition({ WIDTH / 2 + 50.f, 22.f });
     tabs->addChild(saveBtn);
+
+    // backups of all the data of the mod (every level)
+    auto backupBtn = CCMenuItemExt::createSpriteExtra(
+        ButtonSprite::create("Backups", "bigFont.fnt", "GJ_button_04.png", .55f),
+        [](auto) {
+            if (auto popup = BackupPopup::create()) popup->show();
+        }
+    );
+    backupBtn->setPosition({ WIDTH / 2 - 60.f, 22.f });
+    tabs->addChild(backupBtn);
 
     m_status = this->addLabel(m_mainLayer, "", { WIDTH / 2, 46.f }, .3f, { .5f, .5f });
 

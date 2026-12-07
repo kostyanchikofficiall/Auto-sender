@@ -8,9 +8,14 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-beta.5",
+	"version": "v7.0.0",
 	"developer": "custom",
-	"description": "Sends a death screenshot to a Telegram channel",
+	"description": "Sends screenshots of your deaths, runs and level completions to Telegram and Discord channels",
+	"tags": [
+		"online",
+		"utility",
+		"interface"
+	],
 	"resources": {
 		"sprites": [
 			"resources/*.png"
@@ -383,6 +388,25 @@
 			"type": "bool",
 			"name": "Noclip runs",
 			"description": "With a noclip mod, every collision ends a run and starts a new one.",
+			"default": true
+		},
+		"backups-title": {
+			"type": "title",
+			"name": "Backups",
+			"description": "Backups of all data (every level: settings, progs, statistics, routes, tokens and these settings) are made automatically after an update of the mod and once a day. Make, restore or delete them in the pause menu: Telegram button -> Backups. Files: save folder of the mod -> backups."
+		},
+		"backup-keep": {
+			"type": "int",
+			"name": "Automatic backups to keep",
+			"description": "Older automatic backups are deleted. Manual backups and the \"before restore\" copies are never deleted.",
+			"default": 15,
+			"min": 3,
+			"max": 100
+		},
+		"backup-tokens": {
+			"type": "bool",
+			"name": "Put tokens into backups",
+			"description": "On: a backup restores everything, including the bot tokens. Off: tokens are left out (restoring a backup keeps the tokens you have now).",
 			"default": true
 		}
 	}
