@@ -28,7 +28,7 @@ namespace {
     constexpr char const* TOKEN_FILTER =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-";
     constexpr char const* TELEGRAM_CHAT_FILTER =
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-, ;";
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-#, ;";
     constexpr char const* DISCORD_CHAT_FILTER = "0123456789, ;";
 
     int parsePercent(std::string const& text) {
@@ -1033,14 +1033,14 @@ void NotifierPopup::buildRouteRows() {
         this->addLabel(row, "Also send by the Settings rules (main chats)", { 32.f, 11.5f }, .38f);
     }
     note("Runs that pass the Settings-tab filters also go to the main chat / channel (never twice).");
-    note("Telegram forum: chatId#topicId (e.g. -1001234567890#5). Discord: a channel id.");
+    note("Telegram: @channel, chatId or chatId#topicId (forum topic). Discord: a channel id.");
 
     // ---------------- fallback ----------------
     section("Runs that match no rule", { 255, 200, 80 });
     {
         auto row = newRow(27.f);
         this->addLabel(row, "Telegram target", { 6.f, 13.5f }, .4f);
-        auto input = field(m_fallbackTelegram, 190.f, "empty = main chat", 40, "0123456789-#", [this](std::string const& t) {
+        auto input = field(m_fallbackTelegram, 190.f, "empty = main chat", 40, TELEGRAM_CHAT_FILTER, [this](std::string const& t) {
             m_fallbackTelegram = t;
             this->markDirty();
         });
@@ -1131,7 +1131,7 @@ void NotifierPopup::buildRouteRows() {
                 sprite->setString(m_rules[i].telegram ? "Telegram" : "Discord");
                 this->markDirty();
             });
-            auto input = field(m_rules[i].target, 170.f, "chatId#topicId / channel", 40, "0123456789-#", [this, i](std::string const& t) {
+            auto input = field(m_rules[i].target, 170.f, "chatId#topicId / @channel", 40, TELEGRAM_CHAT_FILTER, [this, i](std::string const& t) {
                 if (i >= m_rules.size()) return;
                 m_rules[i].target = t;
                 this->markDirty();

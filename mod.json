@@ -8,7 +8,7 @@
 	},
 	"id": "custom.tg-death-notifier",
 	"name": "Telegram Death Notifier",
-	"version": "v7.0.0-beta.2",
+	"version": "v7.0.0-beta.3",
 	"developer": "custom",
 	"description": "Sends a death screenshot to a Telegram channel",
 	"resources": {
@@ -70,9 +70,9 @@
 		"chat-id": {
 			"type": "string",
 			"name": "Telegram channels (@name or -100...)",
-			"description": "Several channels: separate them with commas, e.g. @one, @two, -1001234567890. Every post goes to each of them.",
+			"description": "Several channels: separate them with commas, e.g. @one, @two, -1001234567890. A topic of a forum chat: -1001234567890#5. Every post goes to each of them.",
 			"default": "",
-			"filter": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-, ;"
+			"filter": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@_-#, ;"
 		},
 		"messages-title": {
 			"type": "title",

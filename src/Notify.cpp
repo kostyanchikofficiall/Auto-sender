@@ -515,10 +515,13 @@ namespace notify {
 
             std::string url;
             if (service == Service::Telegram) {
-                req.bodyJSON(matjson::makeObject({
-                    { "chat_id", chatID },
+                auto [chatId, topic] = splitTopic(chatID);
+                auto body = matjson::makeObject({
+                    { "chat_id", chatId },
                     { "text", "Telegram Death Notifier is connected." },
-                }));
+                });
+                if (topic > 0) body["message_thread_id"] = topic;
+                req.bodyJSON(body);
                 url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
             }
             else {
@@ -591,11 +594,14 @@ namespace notify {
                     auto nl = text.rfind('\n');
                     if (nl != std::string::npos) text.resize(nl);
                 }
-                req.bodyJSON(matjson::makeObject({
-                    { "chat_id", chat },
+                auto [chatId, topic] = splitTopic(chat);
+                auto body = matjson::makeObject({
+                    { "chat_id", chatId },
                     { "text", text },
                     { "parse_mode", "HTML" },
-                }));
+                });
+                if (topic > 0) body["message_thread_id"] = topic;
+                req.bodyJSON(body);
                 url = fmt::format("https://api.telegram.org/bot{}/sendMessage", token);
             }
             else {

@@ -1,3 +1,7 @@
+# v7.0.0 beta 3
+- Topics everywhere: the main Telegram chat of the Services tab can be a forum topic too (`-1001234567890#5`), and text-only messages (stats, auto-send, "beaten in N runs", the Test button) are sent into the topic instead of ignoring it
+- Routes: a Telegram target can be `@channel` too (not only numbers)
+
 # v7.0.0 beta 2
 - Easter egg: "Bouncing cat" setting (off by default) in the mod settings in Geode
 
