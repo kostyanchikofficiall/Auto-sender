@@ -19,7 +19,7 @@ Sends a **screenshot and a caption to your Telegram and/or Discord channels** wh
 - **Several channels** at once, auto-send of the session's runs every N minutes, fractional percents, new-best messages.
 
 ## Backups
-All data of every level (settings, progs, statistics, routes, tokens) and the mod settings are saved in backup files **automatically** after an update of the mod and once a day. Make, restore or delete backups in the pause menu: Telegram button → **Backups**. A backup can also be restored by a copy of the mod with another ID, and the data of an older copy can be imported there.
+All data of every level (settings, progs, statistics, routes, tokens) and the mod settings are saved in backup files **automatically** after an update of the mod and once a day. Make, restore or delete backups in the pause menu: Telegram button → Settings → **Backups**. A backup can also be restored by a copy of the mod with another ID, and the data of an older copy can be imported there.
 
 ## Notes
 - Tokens are stored on your PC in the save folder of the mod. Do not share your save files or backups.

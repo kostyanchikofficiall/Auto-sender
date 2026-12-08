@@ -382,18 +382,8 @@ bool NotifierPopup::init(PlayLayer* layer) {
             if (this->save()) this->setStatus("All changes saved", { 120, 255, 120 });
         }
     );
-    saveBtn->setPosition({ WIDTH / 2 + 50.f, 22.f });
+    saveBtn->setPosition({ WIDTH / 2, 22.f });
     tabs->addChild(saveBtn);
-
-    // backups of all the data of the mod (every level)
-    auto backupBtn = CCMenuItemExt::createSpriteExtra(
-        ButtonSprite::create("Backups", "bigFont.fnt", "GJ_button_04.png", .55f),
-        [](auto) {
-            if (auto popup = BackupPopup::create()) popup->show();
-        }
-    );
-    backupBtn->setPosition({ WIDTH / 2 - 60.f, 22.f });
-    tabs->addChild(backupBtn);
 
     m_status = this->addLabel(m_mainLayer, "", { WIDTH / 2, 46.f }, .3f, { .5f, .5f });
 
@@ -815,6 +805,14 @@ void NotifierPopup::buildSettingsTab() {
     section("Preview");
     button("Show preview of the messages", "bigFont.fnt", "GJ_button_02.png", .5f, [this]() { this->showPreview(); });
     note("Uses the saved settings: unsaved changes are saved first.");
+
+    // ---------------- Backups ----------------
+    section("Backups");
+    button("Open backups", "bigFont.fnt", "GJ_button_04.png", .5f, []() {
+        if (auto popup = BackupPopup::create()) popup->show();
+    });
+    note("Backup of all data of all levels: settings, progs, stats, routes, tokens.");
+    note("Made automatically after an update and once a day. Restore, import from another copy.");
 
     // ---------------- layout ----------------
     float total = 8.f;

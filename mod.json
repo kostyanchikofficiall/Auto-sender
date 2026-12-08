@@ -393,7 +393,7 @@
 		"backups-title": {
 			"type": "title",
 			"name": "Backups",
-			"description": "Backups of all data (every level: settings, progs, statistics, routes, tokens and these settings) are made automatically after an update of the mod and once a day. Make, restore or delete them in the pause menu: Telegram button -> Backups. Files: save folder of the mod -> backups."
+			"description": "Backups of all data (every level: settings, progs, statistics, routes, tokens and these settings) are made automatically after an update of the mod and once a day. Make, restore or delete them in the pause menu: Telegram button -> Settings -> Backups. Files: save folder of the mod -> backups."
 		},
 		"backup-keep": {
 			"type": "int",

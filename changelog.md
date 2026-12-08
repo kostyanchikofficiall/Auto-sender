@@ -1,7 +1,7 @@
 # v7.0.0
 - **Backups of all data.** One backup file holds everything the mod stores: the data of every level (settings, start positions, progs, attempts / playtime, routes, hashtag, name), the tokens and all the mod settings
   - made **automatically** after an update of the mod and once a day (the newest 15 are kept, see the settings)
-  - pause menu -> Telegram button -> **Backups** (bottom of the window): New backup, Restore, Del, Open folder
+  - pause menu -> Telegram button -> Settings -> **Backups** (Settings tab, the Backups section at the bottom): New backup, Restore, Del, Open folder
   - a restore first saves the current data as a "before restore" backup, so it can be undone
   - files are in the save folder of the mod, `backups/`: copy them to move your data to a copy of the mod with another ID
   - **Import** in the same window finds other copies of the mod on this PC (another ID) and copies their data
