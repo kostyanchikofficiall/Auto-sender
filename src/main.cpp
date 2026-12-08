@@ -375,7 +375,7 @@ class $modify(NotifierPauseLayer, PauseLayer) {
             sprite = ButtonSprite::create("TG", "bigFont.fnt", "GJ_button_01.png", .6f);
         }
         else {
-            sprite->setScale(.85f);
+            sprite->setScale(.7f);
         }
 
         auto button = CCMenuItemExt::createSpriteExtra(sprite, [](auto) {
@@ -385,8 +385,8 @@ class $modify(NotifierPauseLayer, PauseLayer) {
         });
         button->setID("telegram-button"_spr);
 
-        // "right-button-menu" exists when the Node IDs mod is installed
-        if (auto menu = this->getChildByID("right-button-menu")) {
+        // "left-button-menu" (the column of buttons on the left) exists when the Node IDs mod is installed
+        if (auto menu = this->getChildByID("left-button-menu")) {
             menu->addChild(button);
             menu->updateLayout();
             return;
@@ -395,7 +395,7 @@ class $modify(NotifierPauseLayer, PauseLayer) {
         auto winSize = CCDirector::get()->getWinSize();
         auto menu = CCMenu::create();
         menu->setID("telegram-menu"_spr);
-        menu->setPosition({ winSize.width - 30.f, winSize.height / 2.f });
+        menu->setPosition({ 30.f, winSize.height / 2.f });
         menu->addChild(button);
         this->addChild(menu);
     }

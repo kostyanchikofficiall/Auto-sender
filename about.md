@@ -5,7 +5,7 @@ Sends a **screenshot and a caption to your Telegram and/or Discord channels** wh
 ## Setup
 1. Create a bot with @BotFather (Telegram) and/or in the Discord Developer Portal, and copy its token.
 2. Add the bot to your channel (Telegram: as an admin; Discord: Send Messages + Attach Files).
-3. Pause a level → Telegram button → **Services** tab: enter the token and the channel, press **Send test**, then **Save**.
+3. Pause a level → S button (left column) → **Services** tab: enter the token and the channel, press **Send test**, then **Save**.
 4. **Settings** tab → *Runs*: enable the level and pick a mode.
 
 ## What it can do
@@ -19,7 +19,7 @@ Sends a **screenshot and a caption to your Telegram and/or Discord channels** wh
 - **Several channels** at once, auto-send of the session's runs every N minutes, fractional percents, new-best messages.
 
 ## Backups
-All data of every level (settings, progs, statistics, routes, tokens) and the mod settings are saved in backup files **automatically** after an update of the mod and once a day. Make, restore or delete backups in the pause menu: Telegram button → Settings → **Backups**. A backup can also be restored by a copy of the mod with another ID, and the data of an older copy can be imported there.
+All data of every level (settings, progs, statistics, routes, tokens) and the mod settings are saved in backup files **automatically** after an update of the mod and once a day. Make, restore or delete backups in the pause menu: S button (left column) → Settings → **Backups**. A backup can also be restored by a copy of the mod with another ID, and the data of an older copy can be imported there.
 
 ## Notes
 - Tokens are stored on your PC in the save folder of the mod. Do not share your save files or backups.

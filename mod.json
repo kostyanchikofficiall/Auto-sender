@@ -19,16 +19,13 @@
 	"resources": {
 		"sprites": [
 			"resources/*.png"
-		],
-		"files": [
-			"resources/*.mp3"
 		]
 	},
 	"settings": {
 		"runs-title": {
 			"type": "title",
 			"name": "Runs - level defaults",
-			"description": "Per-level settings live in the pause menu (Telegram button). These defaults are used only for levels you haven't set up yet."
+			"description": "Per-level settings live in the pause menu (S button). These defaults are used only for levels you haven't set up yet."
 		},
 		"default-enabled": {
 			"type": "bool",
@@ -108,12 +105,6 @@
 			"description": "A run from 0% that beats your best percent. Extra placeholder: {oldBest}",
 			"default": "{player} just got new best on {level}! {percent}%! (Old record {oldBest}%){statsText}"
 		},
-		"bouncing-cat": {
-			"type": "bool",
-			"name": "Bouncing cat (easter egg)",
-			"description": "A small half-transparent cat bounces around the main menu. Tap it...",
-			"default": false
-		},
 		"screenshots-enabled": {
 			"type": "bool",
 			"name": "Send screenshots",
@@ -161,7 +152,7 @@
 		"routing-enabled": {
 			"type": "bool",
 			"name": "Routing by rules - default for new levels (BETA)",
-			"description": "Send runs to different channels / forum topics by rules. Set it up in the pause menu -> Telegram button -> Routes",
+			"description": "Send runs to different channels / forum topics by rules. Set it up in the pause menu -> S button (left column) -> Routes",
 			"default": false
 		},
 		"routing-base": {
@@ -393,7 +384,7 @@
 		"backups-title": {
 			"type": "title",
 			"name": "Backups",
-			"description": "Backups of all data (every level: settings, progs, statistics, routes, tokens and these settings) are made automatically after an update of the mod and once a day. Make, restore or delete them in the pause menu: Telegram button -> Settings -> Backups. Files: save folder of the mod -> backups."
+			"description": "Backups of all data (every level: settings, progs, statistics, routes, tokens and these settings) are made automatically after an update of the mod and once a day. Make, restore or delete them in the pause menu: S button -> Settings -> Backups. Files: save folder of the mod -> backups."
 		},
 		"backup-keep": {
 			"type": "int",
